@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "computexvideo"
+version = "0.1.0"
+description = "Neurosymbolic layout-conditioned diffusion with early Z3 verification"
+requires-python = ">=3.10"
+dependencies = [
+    "z3-solver",
+    "pydantic>=2",
+    "matplotlib",
+    "pytest",
+]
+
+# GPU stack is optional and is not imported by the symbolic modules.
+# Install it with: pip install -e ".[gpu]"
+[project.optional-dependencies]
+gpu = [
+    "torch",
+    "diffusers",
+    "transformers",
+    "accelerate",
+    "Pillow",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["dsl", "solver", "visualize"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
