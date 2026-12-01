@@ -265,6 +265,32 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _cuda_unavailable_message() -> str:
+    """Explain a missing GPU using the torch build this process actually imported."""
+    try:
+        import torch
+    except ImportError:
+        return (
+            "CUDA was requested but torch is not installed in this Python. "
+            "Use a Colab GPU runtime and install the project without replacing "
+            "Colab's CUDA torch."
+        )
+    cuda_build = getattr(torch.version, "cuda", None)
+    if not cuda_build:
+        return (
+            f"CUDA was requested but torch {torch.__version__} is a CPU build "
+            "(torch.version.cuda is None). A pip install replaced Colab's CUDA "
+            "torch. In Colab: Runtime > Disconnect and delete runtime, set "
+            "Runtime type to T4 GPU, then run the notebook again."
+        )
+    return (
+        f"CUDA was requested but torch {torch.__version__} (CUDA {cuda_build}) "
+        "cannot see a GPU. In Colab: Runtime > Change runtime type > T4 GPU, "
+        "then Runtime > Restart session, and run the notebook again. "
+        "Layout PNGs are still written for satisfiable specs."
+    )
+
+
 def _log_error(out: Path, spec_id: str, exc: BaseException) -> None:
     log_path = out / "errors.log"
     with log_path.open("a", encoding="utf-8") as handle:
@@ -283,12 +309,7 @@ def main(argv: list[str] | None = None) -> int:
     device_name = resolve_device_name(args.device)
     gpu_ready = not (args.device == "cuda" and device_name == "cpu")
     if not gpu_ready:
-        message = (
-            "CUDA was requested but torch.cuda is not available. "
-            "In Colab: Runtime > Change runtime type > T4 GPU, then "
-            "Runtime > Restart session, and run the notebook again. "
-            "Layout PNGs are still written for satisfiable specs."
-        )
+        message = _cuda_unavailable_message()
         (out / "ERROR.txt").write_text(message + "\n", encoding="utf-8")
         print(message)
 
