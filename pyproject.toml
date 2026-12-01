@@ -27,8 +27,8 @@ gpu = [
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["dsl", "solver", "visualize"]
+py-modules = ["dsl", "solver", "visualize", "generator", "verifier", "metrics"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]

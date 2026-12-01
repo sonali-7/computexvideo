@@ -1,0 +1,218 @@
+"""Layout-conditioned GLIGEN generation.
+
+Prompt and box construction is pure CPU. ``torch`` and ``diffusers`` are
+imported only when a pipeline is loaded or a call is executed, so this module
+can be imported in the CPU test suite.
+
+Phase 3 can pass ``callback_on_step_end`` through :func:`generate` without
+changing the call shape. The intended tensor input for a Tweedie probe is
+``["latents"]``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from PIL import Image
+from pydantic import BaseModel, ConfigDict
+
+from dsl import ImageSpec, ObjectSpec
+from metrics import elapsed_ms
+from solver import SolverResult
+
+DEFAULT_GLIGEN_MODEL = "masterful/gligen-1-4-generation-text-box"
+
+_PIPELINES: dict[tuple[str, str], Any] = {}
+
+
+class GligenConditioning(BaseModel):
+    """Prompt and per-object boxes passed to ``StableDiffusionGLIGENPipeline``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str
+    gligen_phrases: list[str]
+    gligen_boxes: list[list[float]]
+
+
+def _words(text: str) -> list[str]:
+    return [word.strip(".,;:").lower() for word in text.split() if word.strip(".,;:")]
+
+
+def _contains_phrase(text: str, phrase: str) -> bool:
+    text_words = _words(text)
+    phrase_words = _words(phrase)
+    if not phrase_words:
+        return False
+    width = len(phrase_words)
+    return any(
+        text_words[index : index + width] == phrase_words
+        for index in range(len(text_words) - width + 1)
+    )
+
+
+def object_phrase(obj: ObjectSpec) -> str:
+    """Per-object description. A locked color is prefixed once.
+
+    ``label="red apple"`` and ``color="red"`` stay ``"red apple"``.
+    ``label="apple"`` and ``color="red"`` become ``"red apple"``.
+    """
+    label = " ".join(obj.label.split())
+    if obj.color is None:
+        return label
+    color = " ".join(obj.color.split())
+    if _contains_phrase(label, color):
+        return label
+    return f"{color} {label}"
+
+
+def global_prompt(spec: ImageSpec, objects: list[ObjectSpec]) -> str:
+    """Combine the open prompt with one phrase per locked object."""
+    body = ", ".join(object_phrase(obj) for obj in objects)
+    open_prompt = (spec.open_prompt or "").strip()
+    if open_prompt and body:
+        return f"{open_prompt.rstrip('.')}, with {body}"
+    return open_prompt or body or "a scene"
+
+
+def build_gligen_conditioning(
+    spec: ImageSpec,
+    result: SolverResult,
+) -> GligenConditioning:
+    """Map a satisfiable solve onto GLIGEN's prompt, phrases, and boxes.
+
+    Boxes are ``[x1, y1, x2, y2]`` in ``[0, 1]``, image coordinates, in the
+    same order as ``gligen_phrases``.
+    """
+    if not isinstance(spec, ImageSpec):
+        spec = ImageSpec.model_validate(spec)
+    if not result.sat or result.boxes is None:
+        raise ValueError("GLIGEN conditioning requires a satisfiable SolverResult")
+    objects = spec.materialized_objects()
+    phrases: list[str] = []
+    boxes: list[list[float]] = []
+    for obj in objects:
+        layout = result.boxes.get(obj.id)
+        if layout is None:
+            raise KeyError(f"solver result is missing a box for {obj.id}")
+        phrases.append(object_phrase(obj))
+        boxes.append(
+            [float(layout.x1), float(layout.y1), float(layout.x2), float(layout.y2)]
+        )
+    return GligenConditioning(
+        prompt=global_prompt(spec, objects),
+        gligen_phrases=phrases,
+        gligen_boxes=boxes,
+    )
+
+
+def _torch():
+    import torch
+
+    return torch
+
+
+def _gligen_cls():
+    from diffusers import StableDiffusionGLIGENPipeline
+
+    return StableDiffusionGLIGENPipeline
+
+
+def load_gligen_pipeline(
+    device: str = "cuda",
+    model_id: str = DEFAULT_GLIGEN_MODEL,
+):
+    """Load GLIGEN in float16 on CUDA and float32 on CPU. Cached per device."""
+    torch = _torch()
+    key = (model_id, device)
+    cached = _PIPELINES.get(key)
+    if cached is not None:
+        return cached
+    dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
+    pipe = _gligen_cls().from_pretrained(model_id, torch_dtype=dtype)
+    pipe = pipe.to(device)
+    _PIPELINES[key] = pipe
+    return pipe
+
+
+def _generation_kwargs(
+    conditioning: GligenConditioning,
+    *,
+    num_inference_steps: int,
+    generator: Any,
+    gligen_scheduled_sampling_beta: float,
+    callback_on_step_end: Any,
+    callback_on_step_end_tensor_inputs: Optional[list[str]],
+) -> dict[str, Any]:
+    """Arguments for one ``StableDiffusionGLIGENPipeline`` call.
+
+    ``callback_on_step_end`` is forwarded only when the caller supplies it, so
+    Phase 3 can attach a latent probe without changing this function's body.
+    """
+    kwargs: dict[str, Any] = {
+        "prompt": conditioning.prompt,
+        "gligen_phrases": conditioning.gligen_phrases,
+        "gligen_boxes": conditioning.gligen_boxes,
+        "gligen_scheduled_sampling_beta": gligen_scheduled_sampling_beta,
+        "num_inference_steps": num_inference_steps,
+        "generator": generator,
+        "height": 512,
+        "width": 512,
+        "output_type": "pil",
+    }
+    if callback_on_step_end is not None:
+        kwargs["callback_on_step_end"] = callback_on_step_end
+    if callback_on_step_end_tensor_inputs is not None:
+        kwargs["callback_on_step_end_tensor_inputs"] = callback_on_step_end_tensor_inputs
+    return kwargs
+
+
+def generate(
+    spec: ImageSpec,
+    result: SolverResult,
+    *,
+    device: str = "cuda",
+    seed: int = 0,
+    num_inference_steps: int = 30,
+    gligen_scheduled_sampling_beta: float = 1.0,
+    pipe: Any = None,
+    callback_on_step_end: Any = None,
+    callback_on_step_end_tensor_inputs: Optional[list[str]] = None,
+    model_id: str = DEFAULT_GLIGEN_MODEL,
+) -> tuple[Image.Image, float]:
+    """Sample one image. Returns the PIL image and generation time in milliseconds.
+
+    Timing wraps the denoising call. Pipeline loading is not included. On CUDA
+    the clock is a pair of ``torch.cuda.Event`` objects; on CPU it is
+    ``time.perf_counter``.
+    """
+    conditioning = build_gligen_conditioning(spec, result)
+    torch = _torch()
+    pipeline = pipe if pipe is not None else load_gligen_pipeline(device, model_id)
+    gen_device = "cuda" if str(device).startswith("cuda") else "cpu"
+    generator = torch.Generator(device=gen_device).manual_seed(seed)
+    kwargs = _generation_kwargs(
+        conditioning,
+        num_inference_steps=num_inference_steps,
+        generator=generator,
+        gligen_scheduled_sampling_beta=gligen_scheduled_sampling_beta,
+        callback_on_step_end=callback_on_step_end,
+        callback_on_step_end_tensor_inputs=callback_on_step_end_tensor_inputs,
+    )
+
+    def _run() -> Image.Image:
+        output = pipeline(**kwargs)
+        return output.images[0]
+
+    return elapsed_ms(device, _run)
+
+
+__all__ = [
+    "DEFAULT_GLIGEN_MODEL",
+    "GligenConditioning",
+    "build_gligen_conditioning",
+    "generate",
+    "global_prompt",
+    "load_gligen_pipeline",
+    "object_phrase",
+]

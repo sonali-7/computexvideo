@@ -1,0 +1,229 @@
+"""CPU tests for detection assignment. No model downloads and no GPU."""
+
+from __future__ import annotations
+
+import sys
+
+from dsl import CountConstraint, ImageSpec, ObjectSpec, SpatialConstraint
+from solver import solve
+from verifier import Detection, verify_detections
+
+
+def _scene_two() -> ImageSpec:
+    return ImageSpec(
+        objects=[
+            ObjectSpec(id="apple", label="apple", color="red"),
+            ObjectSpec(id="bowl", label="bowl", color="blue"),
+        ],
+        constraints=[
+            SpatialConstraint(relation="left_of", subject="apple", target="bowl"),
+        ],
+    )
+
+
+def test_passing_spatial_and_color():
+    result = verify_detections(
+        [
+            Detection(label="apple", score=0.91, box=[0.1, 0.2, 0.35, 0.6], predicted_color="red"),
+            Detection(label="bowl", score=0.88, box=[0.55, 0.15, 0.9, 0.7], predicted_color="Blue"),
+        ],
+        _scene_two(),
+    )
+    assert result.accepted is True
+    assert result.per_constraint["presence__apple"] is True
+    assert result.per_constraint["presence__bowl"] is True
+    assert result.per_constraint["left_of__apple__bowl"] is True
+    assert result.per_constraint["color__apple"] is True
+    assert result.per_constraint["color__bowl"] is True
+    assert result.matched_boxes["apple"][0] < result.matched_boxes["bowl"][0]
+    assert result.verify_time_ms >= 0
+
+
+def test_failing_spatial_keeps_color_credit():
+    result = verify_detections(
+        [
+            Detection(label="apple", score=0.9, box=[0.6, 0.2, 0.9, 0.6], predicted_color="red"),
+            Detection(label="bowl", score=0.9, box=[0.05, 0.2, 0.4, 0.7], predicted_color="blue"),
+        ],
+        _scene_two(),
+    )
+    assert result.accepted is False
+    assert result.per_constraint["left_of__apple__bowl"] is False
+    assert result.per_constraint["presence__apple"] is True
+    assert result.per_constraint["color__apple"] is True
+    assert result.per_constraint["color__bowl"] is True
+
+
+def test_multi_instance_assignment_uses_the_satisfying_permutation():
+    spec = ImageSpec(
+        counts=[CountConstraint(label="apple", count=2, id_prefix="apple")],
+        constraints=[
+            SpatialConstraint(relation="left_of", subject="apple_1", target="apple_2"),
+        ],
+    )
+    # Listed right-to-left on purpose. A greedy left-to-right zip would fail.
+    result = verify_detections(
+        [
+            Detection(label="apple", score=0.95, box=[0.62, 0.2, 0.9, 0.55], predicted_color=None),
+            Detection(label="apple", score=0.9, box=[0.05, 0.2, 0.3, 0.5], predicted_color=None),
+        ],
+        spec,
+    )
+    assert result.accepted is True
+    assert result.per_constraint["left_of__apple_1__apple_2"] is True
+    left = result.matched_boxes["apple_1"]
+    right = result.matched_boxes["apple_2"]
+    assert (left[0] + left[2]) / 2 < (right[0] + right[2]) / 2
+
+
+def test_open_attributes_are_not_rejected():
+    spec = ImageSpec(
+        objects=[
+            ObjectSpec(id="cup", label="cup"),
+            ObjectSpec(id="book", label="book"),
+        ],
+        constraints=[
+            SpatialConstraint(relation="left_of", subject="cup", target="book"),
+        ],
+        open_prompt="rain on the window",
+    )
+    result = verify_detections(
+        [
+            ("cup", 0.8, [0.1, 0.2, 0.35, 0.6], "purple"),
+            ("book", 0.81, [0.55, 0.2, 0.85, 0.7], "orange"),
+        ],
+        spec,
+    )
+    assert result.accepted is True
+    assert "color__cup" not in result.per_constraint
+    assert "color__book" not in result.per_constraint
+    assert not any(name.startswith("min_size__") for name in result.per_constraint)
+    assert not any(name.startswith("max_size__") for name in result.per_constraint)
+    assert result.per_constraint["left_of__cup__book"] is True
+
+
+def test_locked_color_mismatch_rejects():
+    result = verify_detections(
+        [
+            Detection(label="apple", score=0.9, box=[0.1, 0.2, 0.35, 0.55], predicted_color="green"),
+            Detection(label="bowl", score=0.9, box=[0.6, 0.2, 0.9, 0.6], predicted_color="blue"),
+        ],
+        _scene_two(),
+    )
+    assert result.accepted is False
+    assert result.per_constraint["color__apple"] is False
+    assert result.per_constraint["left_of__apple__bowl"] is True
+
+
+def test_left_of_uses_centers_and_tolerates_overlap():
+    result = verify_detections(
+        [
+            Detection(label="apple", score=0.9, box=[0.2, 0.2, 0.62, 0.6], predicted_color="red"),
+            Detection(label="bowl", score=0.9, box=[0.55, 0.2, 0.95, 0.7], predicted_color="blue"),
+        ],
+        _scene_two(),
+    )
+    assert result.accepted is True
+    assert result.per_constraint["left_of__apple__bowl"] is True
+
+
+def test_inside_and_non_overlapping_tolerances():
+    inside = ImageSpec(
+        objects=[
+            ObjectSpec(id="apple", label="apple"),
+            ObjectSpec(id="bowl", label="bowl"),
+        ],
+        constraints=[
+            SpatialConstraint(relation="inside", subject="apple", target="bowl"),
+        ],
+    )
+    contained = verify_detections(
+        [
+            Detection(label="apple", score=0.9, box=[0.4, 0.4, 0.55, 0.6], predicted_color=None),
+            Detection(label="bowl", score=0.9, box=[0.2, 0.2, 0.8, 0.85], predicted_color=None),
+        ],
+        inside,
+    )
+    assert contained.accepted is True
+
+    overlap = ImageSpec(
+        objects=[
+            ObjectSpec(id="apple", label="apple"),
+            ObjectSpec(id="bowl", label="bowl"),
+        ],
+        constraints=[
+            SpatialConstraint(relation="non_overlapping", subject="apple", target="bowl"),
+        ],
+    )
+    rejected = verify_detections(
+        [
+            Detection(label="apple", score=0.9, box=[0.4, 0.4, 0.55, 0.6], predicted_color=None),
+            Detection(label="bowl", score=0.9, box=[0.2, 0.2, 0.8, 0.85], predicted_color=None),
+        ],
+        overlap,
+    )
+    assert rejected.accepted is False
+    assert rejected.per_constraint["non_overlapping__apple__bowl"] is False
+
+    separated = verify_detections(
+        [
+            Detection(label="apple", score=0.9, box=[0.05, 0.2, 0.3, 0.5], predicted_color=None),
+            Detection(label="bowl", score=0.9, box=[0.6, 0.2, 0.9, 0.6], predicted_color=None),
+        ],
+        overlap,
+    )
+    assert separated.accepted is True
+
+
+def test_low_score_detections_are_ignored():
+    result = verify_detections(
+        [
+            Detection(label="apple", score=0.05, box=[0.1, 0.2, 0.3, 0.5], predicted_color="red"),
+            Detection(label="bowl", score=0.9, box=[0.6, 0.2, 0.9, 0.6], predicted_color="blue"),
+        ],
+        _scene_two(),
+        score_threshold=0.3,
+    )
+    assert result.accepted is False
+    assert result.per_constraint["presence__apple"] is False
+    assert "apple" not in result.matched_boxes
+
+
+def test_smoke_cases_match_the_solver():
+    from scripts.run_e2e import SMOKE_CASES
+
+    sat_cases = [case for case in SMOKE_CASES if case.expect_sat]
+    unsat_cases = [case for case in SMOKE_CASES if not case.expect_sat]
+    assert len(sat_cases) == 4
+    assert len(unsat_cases) == 2
+    assert [case.spec_id for case in unsat_cases] == ["spatial_cycle", "impossible_inside"]
+    for case in SMOKE_CASES:
+        solved = solve(case.spec, seed=0)
+        assert solved.sat is case.expect_sat, case.spec_id
+
+
+def test_unsat_record_skips_gpu_times():
+    from scripts.run_e2e import SMOKE_CASES, record_from_solve
+
+    cycle = next(case for case in SMOKE_CASES if case.spec_id == "spatial_cycle")
+    solved = solve(cycle.spec, seed=0)
+    record = record_from_solve(cycle.spec_id, solved, seed=0, device_name="cpu")
+    assert record.sat is False
+    assert record.accepted is False
+    assert record.gen_time_ms == 0
+    assert record.verify_time_ms == 0
+    assert record.per_constraint == {}
+    assert any(name.startswith("left_of__") for name in record.unsat_core or [])
+
+
+def test_cpu_imports_do_not_load_gpu_stacks():
+    assert "torch" not in sys.modules
+    import dsl
+    import generator
+    import metrics
+    import solver
+    import verifier
+
+    assert dsl and solver and generator and verifier and metrics
+    for name in ("torch", "diffusers", "transformers"):
+        assert name not in sys.modules

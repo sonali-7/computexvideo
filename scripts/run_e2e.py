@@ -1,0 +1,315 @@
+"""Phase 2 smoke run: Z3, then GLIGEN and the detector only when the spec is sat.
+
+Unsatisfiable specs never load a model. Their JSONL rows record the unsat core
+with zero generation and verification time.
+
+Usage:
+    python -m scripts.run_e2e --out runs/phase2 --device cuda --seed 0 --num-steps 30
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if _SRC.is_dir() and str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from dsl import CountConstraint, ImageSpec, ObjectSpec, SpatialConstraint
+from generator import generate, load_gligen_pipeline
+from metrics import RunRecord, append_run_record, resolve_device_name
+from solver import SolverResult, solve
+from verifier import GroundingVerifier
+
+
+@dataclass(frozen=True)
+class SmokeCase:
+    spec_id: str
+    spec: ImageSpec
+    expect_sat: bool
+
+
+SMOKE_CASES: tuple[SmokeCase, ...] = (
+    SmokeCase(
+        spec_id="easy_spatial",
+        expect_sat=True,
+        spec=ImageSpec(
+            objects=[
+                ObjectSpec(id="cup", label="cup"),
+                ObjectSpec(id="book", label="book"),
+            ],
+            constraints=[
+                SpatialConstraint(relation="left_of", subject="cup", target="book"),
+            ],
+            open_prompt="on a wooden table",
+        ),
+    ),
+    SmokeCase(
+        spec_id="count_apples",
+        expect_sat=True,
+        spec=ImageSpec(
+            counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],
+            constraints=[
+                SpatialConstraint(relation="left_of", subject="apple_1", target="apple_2"),
+                SpatialConstraint(relation="left_of", subject="apple_2", target="apple_3"),
+            ],
+            open_prompt="on a table",
+        ),
+    ),
+    SmokeCase(
+        spec_id="color_attribution",
+        expect_sat=True,
+        spec=ImageSpec(
+            objects=[
+                ObjectSpec(id="apple", label="apple", color="red"),
+                ObjectSpec(id="bowl", label="bowl", color="blue"),
+            ],
+            constraints=[
+                SpatialConstraint(relation="left_of", subject="apple", target="bowl"),
+            ],
+            open_prompt="a studio photo",
+        ),
+    ),
+    SmokeCase(
+        spec_id="four_object",
+        expect_sat=True,
+        spec=ImageSpec(
+            objects=[
+                ObjectSpec(id="plant", label="plant"),
+                ObjectSpec(id="sofa", label="sofa"),
+                ObjectSpec(id="lamp", label="lamp"),
+                ObjectSpec(id="table", label="table"),
+            ],
+            constraints=[
+                SpatialConstraint(relation="left_of", subject="plant", target="sofa"),
+                SpatialConstraint(relation="right_of", subject="lamp", target="sofa"),
+                SpatialConstraint(relation="below", subject="table", target="sofa"),
+                SpatialConstraint(relation="non_overlapping", subject="plant", target="table"),
+                SpatialConstraint(relation="non_overlapping", subject="lamp", target="table"),
+            ],
+            open_prompt="a living room",
+        ),
+    ),
+    SmokeCase(
+        spec_id="spatial_cycle",
+        expect_sat=False,
+        spec=ImageSpec(
+            objects=[
+                ObjectSpec(id="a", label="cat"),
+                ObjectSpec(id="b", label="dog"),
+                ObjectSpec(id="c", label="bird"),
+            ],
+            constraints=[
+                SpatialConstraint(relation="left_of", subject="a", target="b"),
+                SpatialConstraint(relation="left_of", subject="b", target="c"),
+                SpatialConstraint(relation="left_of", subject="c", target="a"),
+            ],
+        ),
+    ),
+    SmokeCase(
+        spec_id="impossible_inside",
+        expect_sat=False,
+        spec=ImageSpec(
+            objects=[
+                ObjectSpec(id="apple", label="apple", color="red", min_size=0.12),
+                ObjectSpec(id="bowl", label="bowl", color="blue", min_size=0.32),
+            ],
+            constraints=[
+                SpatialConstraint(relation="inside", subject="apple", target="bowl"),
+                SpatialConstraint(relation="non_overlapping", subject="apple", target="bowl"),
+            ],
+            open_prompt="soft morning light",
+        ),
+    ),
+)
+
+
+def record_from_solve(
+    spec_id: str,
+    solved: SolverResult,
+    *,
+    seed: int,
+    device_name: str,
+    gen_time_ms: float = 0.0,
+    verify_time_ms: float = 0.0,
+    accepted: bool = False,
+    per_constraint: dict[str, bool] | None = None,
+) -> RunRecord:
+    return RunRecord(
+        spec_id=spec_id,
+        seed=seed,
+        device_name=device_name,
+        sat=solved.sat,
+        unsat_core=solved.unsat_core,
+        z3_time_ms=solved.solve_time_ms,
+        gen_time_ms=gen_time_ms,
+        verify_time_ms=verify_time_ms,
+        accepted=accepted,
+        per_constraint={} if per_constraint is None else per_constraint,
+    )
+
+
+def save_debug_panel(
+    path: str | Path,
+    *,
+    spec_id: str,
+    layout: dict,
+    image,
+    detections,
+) -> Path:
+    """Write ``Z3 layout | generated image | detector boxes`` as one PNG."""
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+
+    layout_ax = axes[0]
+    layout_ax.set_xlim(0, 1)
+    layout_ax.set_ylim(1, 0)
+    layout_ax.set_aspect("equal")
+    layout_ax.set_title("Z3 layout")
+    layout_ax.set_xlabel("x")
+    layout_ax.set_ylabel("y (down)")
+    layout_ax.grid(True, alpha=0.25)
+    for box in layout.values():
+        layout_ax.add_patch(
+            Rectangle(
+                (box.x1, box.y1),
+                box.width,
+                box.height,
+                fill=False,
+                linewidth=2,
+            )
+        )
+        layout_ax.text(
+            (box.x1 + box.x2) / 2,
+            (box.y1 + box.y2) / 2,
+            box.id,
+            ha="center",
+            va="center",
+            fontsize=8,
+        )
+
+    axes[1].imshow(image)
+    axes[1].set_title("generated")
+    axes[1].axis("off")
+
+    det_ax = axes[2]
+    det_ax.imshow(image)
+    width, height = image.size
+    for detection in detections:
+        x1, y1, x2, y2 = detection.box
+        det_ax.add_patch(
+            Rectangle(
+                (x1 * width, y1 * height),
+                (x2 - x1) * width,
+                (y2 - y1) * height,
+                fill=False,
+                edgecolor="lime",
+                linewidth=2,
+            )
+        )
+        caption = detection.label
+        if detection.predicted_color:
+            caption = f"{caption} {detection.predicted_color}"
+        det_ax.text(
+            x1 * width,
+            y1 * height,
+            f"{caption} {detection.score:.2f}",
+            color="white",
+            fontsize=8,
+            va="top",
+            bbox={"facecolor": "black", "alpha": 0.55, "pad": 1},
+        )
+    det_ax.set_title("detections")
+    det_ax.axis("off")
+
+    fig.suptitle(spec_id)
+    fig.savefig(destination, dpi=120, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return destination
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Phase 2 layout smoke run")
+    parser.add_argument("--out", required=True, help="Directory for PNGs and results.jsonl")
+    parser.add_argument("--device", default="cuda", choices=["cpu", "cuda"])
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--num-steps", type=int, default=30)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    device_name = resolve_device_name(args.device)
+    if args.device == "cuda" and device_name == "cpu":
+        raise SystemExit("CUDA was requested but torch.cuda is not available.")
+
+    jsonl_path = out / "results.jsonl"
+    pipe = None
+    verifier = None
+    for case in SMOKE_CASES:
+        solved = solve(case.spec, seed=args.seed)
+        if not solved.sat:
+            append_run_record(
+                jsonl_path,
+                record_from_solve(
+                    case.spec_id,
+                    solved,
+                    seed=args.seed,
+                    device_name=device_name,
+                ),
+            )
+            print(f"{case.spec_id}: unsat core={solved.unsat_core}")
+            continue
+
+        if pipe is None:
+            pipe = load_gligen_pipeline(args.device)
+            verifier = GroundingVerifier(args.device)
+        assert verifier is not None
+        image, gen_time_ms = generate(
+            case.spec,
+            solved,
+            device=args.device,
+            seed=args.seed,
+            num_inference_steps=args.num_steps,
+            pipe=pipe,
+        )
+        verified = verifier.verify(image, case.spec)
+        panel = save_debug_panel(
+            out / f"{case.spec_id}.png",
+            spec_id=case.spec_id,
+            layout=solved.boxes,
+            image=image,
+            detections=verified.detections,
+        )
+        append_run_record(
+            jsonl_path,
+            record_from_solve(
+                case.spec_id,
+                solved,
+                seed=args.seed,
+                device_name=device_name,
+                gen_time_ms=gen_time_ms,
+                verify_time_ms=verified.verify_time_ms,
+                accepted=verified.accepted,
+                per_constraint=verified.per_constraint,
+            ),
+        )
+        print(
+            f"{case.spec_id}: sat accepted={verified.accepted} "
+            f"gen_ms={gen_time_ms:.1f} verify_ms={verified.verify_time_ms:.1f} "
+            f"panel={panel}"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
