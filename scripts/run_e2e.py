@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -157,10 +158,14 @@ def save_debug_panel(
     *,
     spec_id: str,
     layout: dict,
-    image,
-    detections,
+    image=None,
+    detections=None,
 ) -> Path:
-    """Write ``Z3 layout | generated image | detector boxes`` as one PNG."""
+    """Write ``Z3 layout | generated image | detector boxes`` as one PNG.
+
+    ``image`` may be omitted. The layout panel is still written, so a GPU
+    failure does not leave the output directory without a PNG.
+    """
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
@@ -195,11 +200,27 @@ def save_debug_panel(
             fontsize=8,
         )
 
-    axes[1].imshow(image)
+    if image is None:
+        axes[1].set_xlim(0, 1)
+        axes[1].set_ylim(1, 0)
+        axes[1].text(0.5, 0.5, "generation did not run", ha="center", va="center")
+    else:
+        axes[1].imshow(image)
     axes[1].set_title("generated")
     axes[1].axis("off")
 
     det_ax = axes[2]
+    detections = list(detections or [])
+    if image is None:
+        det_ax.set_xlim(0, 1)
+        det_ax.set_ylim(1, 0)
+        det_ax.text(0.5, 0.5, "detector did not run", ha="center", va="center")
+        det_ax.set_title("detections")
+        det_ax.axis("off")
+        fig.suptitle(spec_id)
+        fig.savefig(destination, dpi=120, bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        return destination
     det_ax.imshow(image)
     width, height = image.size
     for detection in detections:
@@ -244,13 +265,32 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _log_error(out: Path, spec_id: str, exc: BaseException) -> None:
+    log_path = out / "errors.log"
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(f"=== {spec_id} ===\n")
+        handle.write("".join(traceback.format_exception(exc)))
+        handle.write("\n")
+    print(f"{spec_id}: ERROR {exc}")
+    print(f"details: {log_path}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    print(f"writing outputs to {out.resolve()}")
     device_name = resolve_device_name(args.device)
-    if args.device == "cuda" and device_name == "cpu":
-        raise SystemExit("CUDA was requested but torch.cuda is not available.")
+    gpu_ready = not (args.device == "cuda" and device_name == "cpu")
+    if not gpu_ready:
+        message = (
+            "CUDA was requested but torch.cuda is not available. "
+            "In Colab: Runtime > Change runtime type > T4 GPU, then "
+            "Runtime > Restart session, and run the notebook again. "
+            "Layout PNGs are still written for satisfiable specs."
+        )
+        (out / "ERROR.txt").write_text(message + "\n", encoding="utf-8")
+        print(message)
 
     jsonl_path = out / "results.jsonl"
     pipe = None
@@ -270,26 +310,64 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{case.spec_id}: unsat core={solved.unsat_core}")
             continue
 
-        if pipe is None:
-            pipe = load_gligen_pipeline(args.device)
-            verifier = GroundingVerifier(args.device)
-        assert verifier is not None
-        image, gen_time_ms = generate(
-            case.spec,
-            solved,
-            device=args.device,
-            seed=args.seed,
-            num_inference_steps=args.num_steps,
-            pipe=pipe,
-        )
-        verified = verifier.verify(image, case.spec)
-        panel = save_debug_panel(
-            out / f"{case.spec_id}.png",
+        panel_path = out / f"{case.spec_id}.png"
+        save_debug_panel(
+            panel_path,
             spec_id=case.spec_id,
             layout=solved.boxes,
-            image=image,
-            detections=verified.detections,
         )
+        print(f"{case.spec_id}: wrote layout panel {panel_path}")
+        if not gpu_ready:
+            append_run_record(
+                jsonl_path,
+                record_from_solve(
+                    case.spec_id,
+                    solved,
+                    seed=args.seed,
+                    device_name=device_name,
+                ),
+            )
+            continue
+
+        try:
+            if pipe is None:
+                pipe = load_gligen_pipeline(args.device)
+                verifier = GroundingVerifier(args.device)
+            assert verifier is not None
+            image, gen_time_ms = generate(
+                case.spec,
+                solved,
+                device=args.device,
+                seed=args.seed,
+                num_inference_steps=args.num_steps,
+                pipe=pipe,
+            )
+            save_debug_panel(
+                panel_path,
+                spec_id=case.spec_id,
+                layout=solved.boxes,
+                image=image,
+            )
+            verified = verifier.verify(image, case.spec)
+            save_debug_panel(
+                panel_path,
+                spec_id=case.spec_id,
+                layout=solved.boxes,
+                image=image,
+                detections=verified.detections,
+            )
+        except Exception as exc:
+            _log_error(out, case.spec_id, exc)
+            append_run_record(
+                jsonl_path,
+                record_from_solve(
+                    case.spec_id,
+                    solved,
+                    seed=args.seed,
+                    device_name=device_name,
+                ),
+            )
+            continue
         append_run_record(
             jsonl_path,
             record_from_solve(
@@ -306,8 +384,10 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{case.spec_id}: sat accepted={verified.accepted} "
             f"gen_ms={gen_time_ms:.1f} verify_ms={verified.verify_time_ms:.1f} "
-            f"panel={panel}"
+            f"panel={panel_path}"
         )
+    pngs = sorted(out.glob("*.png"))
+    print(f"pngs in {out}: {[path.name for path in pngs]}")
     return 0
 
 

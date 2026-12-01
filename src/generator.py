@@ -129,7 +129,23 @@ def load_gligen_pipeline(
     if cached is not None:
         return cached
     dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
-    pipe = _gligen_cls().from_pretrained(model_id, torch_dtype=dtype)
+    # The checkpoint's model_index.json is from diffusers 0.2.2. Skip the
+    # obsolete safety checker and feature extractor, and prefer the fp16
+    # weights so Colab does not download the full fp32 repository.
+    load_kwargs: dict[str, Any] = {
+        "torch_dtype": dtype,
+        "safety_checker": None,
+        "feature_extractor": None,
+    }
+    if dtype == torch.float16:
+        load_kwargs["variant"] = "fp16"
+    try:
+        pipe = _gligen_cls().from_pretrained(model_id, **load_kwargs)
+    except OSError:
+        if "variant" not in load_kwargs:
+            raise
+        load_kwargs.pop("variant")
+        pipe = _gligen_cls().from_pretrained(model_id, **load_kwargs)
     pipe = pipe.to(device)
     _PIPELINES[key] = pipe
     return pipe

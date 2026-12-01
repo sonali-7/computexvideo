@@ -202,6 +202,20 @@ def test_smoke_cases_match_the_solver():
         assert solved.sat is case.expect_sat, case.spec_id
 
 
+def test_layout_panel_is_written_without_a_generated_image(tmp_path):
+    from scripts.run_e2e import SMOKE_CASES, save_debug_panel
+
+    case = next(item for item in SMOKE_CASES if item.spec_id == "easy_spatial")
+    solved = solve(case.spec, seed=0)
+    path = save_debug_panel(
+        tmp_path / "easy_spatial.png",
+        spec_id=case.spec_id,
+        layout=solved.boxes,
+    )
+    assert path.read_bytes().startswith(b"\x89PNG")
+    assert path.stat().st_size > 1000
+
+
 def test_unsat_record_skips_gpu_times():
     from scripts.run_e2e import SMOKE_CASES, record_from_solve
 
