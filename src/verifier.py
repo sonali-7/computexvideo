@@ -11,7 +11,10 @@ to the left, even if the boxes overlap a little. ``inside`` requires most of
 the subject area to lie in the target. ``non_overlapping`` fails when more
 than a small fraction of the smaller box is covered, which catches a small
 object sitting inside a large one (IoU alone would still look small).
-Unset colors and unset size bounds are not scored.
+Unset colors and unset size bounds are not scored. Exact cardinality is
+scored only for labels in ``ImageSpec.locked_counts``. GroundingDINO boxes
+are class-wise non-maximum suppressed (IoU greater than 0.5) before
+counting, so one object is not kept twice.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ from priors import normalize_label
 INSIDE_COVERAGE = 0.6
 NON_OVERLAP_FRACTION = 0.1
 SIZE_TOLERANCE = 0.02
+# Same-class boxes with IoU above this are one object. The lower score is dropped.
+NMS_IOU_THRESHOLD = 0.5
 
 GROUNDING_DINO_ID = "IDEA-Research/grounding-dino-tiny"
 CLIP_ID = "openai/clip-vit-base-patch32"
@@ -261,6 +266,45 @@ def _best_assignment(
     return best_assignment, best_results
 
 
+def _iou(left: Sequence[float], right: Sequence[float]) -> float:
+    lx1, ly1, lx2, ly2 = left
+    rx1, ry1, rx2, ry2 = right
+    ix1, iy1 = max(lx1, rx1), max(ly1, ry1)
+    ix2, iy2 = min(lx2, rx2), min(ly2, ry2)
+    intersection = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    if intersection <= 0.0:
+        return 0.0
+    area_left = max(0.0, lx2 - lx1) * max(0.0, ly2 - ly1)
+    area_right = max(0.0, rx2 - rx1) * max(0.0, ry2 - ry1)
+    union = area_left + area_right - intersection
+    if union <= 0.0:
+        return 0.0
+    return intersection / union
+
+
+def class_nms(
+    detections: Sequence[Detection],
+    iou_threshold: float = NMS_IOU_THRESHOLD,
+) -> list[Detection]:
+    """Keep the highest-scoring box in each same-class cluster.
+
+    A lower-scoring box is dropped when its IoU with an already kept box of
+    the same normalized label is strictly greater than ``iou_threshold``.
+    """
+    grouped: dict[str, list[tuple[int, Detection]]] = {}
+    for index, detection in enumerate(detections):
+        grouped.setdefault(_count_key(detection.label), []).append((index, detection))
+    keep: list[int] = []
+    for group in grouped.values():
+        kept_boxes: list[list[float]] = []
+        for index, detection in sorted(group, key=lambda item: item[1].score, reverse=True):
+            if any(_iou(detection.box, box) > iou_threshold for box in kept_boxes):
+                continue
+            kept_boxes.append(detection.box)
+            keep.append(index)
+    return [detections[index] for index in sorted(keep)]
+
+
 def verify_detections(
     detections: Sequence[Union[Detection, tuple]],
     spec: ImageSpec,
@@ -271,20 +315,22 @@ def verify_detections(
 
     ``detections`` entries are :class:`Detection` objects or tuples
     ``(label, score, [x1, y1, x2, y2], predicted_color)``. Hits below
-    ``score_threshold`` are ignored. Open properties (unset color, unset size,
-    ``open_prompt``) are omitted from ``per_constraint``. Locked counts are
-    exact: ``exact_count__<label>`` is true only when the filtered detections
-    of that normalized label equal the spec count.
+    ``score_threshold`` are ignored, then same-class boxes with IoU above
+    0.5 are suppressed. Open properties (unset color, unset size,
+    ``open_prompt``) are omitted from ``per_constraint``. Exact cardinality
+    is recorded only for labels in ``spec.locked_counts``.
     """
     started = time.perf_counter()
     if not isinstance(spec, ImageSpec):
         spec = ImageSpec.model_validate(spec)
     objects = spec.materialized_objects()
-    eligible = [
-        _coerce(item)
-        for item in detections
-        if _coerce(item).score >= score_threshold
-    ]
+    eligible = class_nms(
+        [
+            _coerce(item)
+            for item in detections
+            if _coerce(item).score >= score_threshold
+        ]
+    )
     pools = [
         [index for index, detection in enumerate(eligible) if _labels_match(obj, detection)]
         for obj in objects
@@ -295,7 +341,7 @@ def verify_detections(
         eligible,
         pools,
     )
-    per_constraint.update(_exact_count_results(objects, eligible))
+    per_constraint.update(_exact_count_results(spec, eligible))
     matched = {
         object_id: [float(value) for value in eligible[index].box]
         for object_id, index in assignment.items()
@@ -315,12 +361,20 @@ def _count_key(label: str) -> str:
 
 
 def _exact_count_results(
-    objects: list[ObjectSpec],
+    spec: ImageSpec,
     detections: list[Detection],
 ) -> dict[str, bool]:
-    """Require the filtered detection count of each label to equal the spec."""
-    expected = Counter(_count_key(obj.label) for obj in objects)
+    """Score only the labels the spec locks to an exact cardinality."""
+    if not spec.locked_counts:
+        return {}
     found = Counter(_count_key(detection.label) for detection in detections)
+    expected: dict[str, int] = {}
+    for label, count in spec.locked_counts.items():
+        key = _count_key(label)
+        previous = expected.get(key)
+        if previous is not None and previous != count:
+            raise ValueError(f"conflicting locked counts for {key!r}")
+        expected[key] = count
     return {
         f"exact_count__{label}": found[label] == count
         for label, count in expected.items()
@@ -457,7 +511,7 @@ class GroundingVerifier:
         return processed[0]
 
     def detect(self, image, spec: ImageSpec) -> list[Detection]:
-        """Run GroundingDINO, then CLIP on crops that need a locked color."""
+        """Run GroundingDINO, suppress duplicate boxes, then color locked crops."""
         objects = spec.materialized_objects()
         labels = _query_labels(objects)
         if not labels:
@@ -487,7 +541,7 @@ class GroundingVerifier:
                     predicted_color=None,
                 )
             )
-        return self._add_colors(image, detections, objects)
+        return self._add_colors(image, class_nms(detections), objects)
 
     def _add_colors(self, image, detections: list[Detection], objects: list[ObjectSpec]):
         colored = {_norm_label(obj.label) for obj in objects if obj.color is not None}
@@ -548,6 +602,8 @@ __all__ = [
     "NON_OVERLAP_FRACTION",
     "Detection",
     "GroundingVerifier",
+    "NMS_IOU_THRESHOLD",
+    "class_nms",
     "VerificationResult",
     "colors_match",
     "relation_holds",

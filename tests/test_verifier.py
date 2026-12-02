@@ -175,11 +175,8 @@ def test_inside_and_non_overlapping_tolerances():
     assert separated.accepted is True
 
 
-def test_extra_detections_fail_exact_count():
-    spec = ImageSpec(
-        counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],
-    )
-    detections = [
+def _five_apples() -> list[Detection]:
+    return [
         Detection(
             label="apple",
             score=0.9,
@@ -188,9 +185,54 @@ def test_extra_detections_fail_exact_count():
         )
         for index in range(5)
     ]
-    result = verify_detections(detections, spec)
+
+
+def test_extra_detections_fail_a_locked_count():
+    spec = ImageSpec(
+        counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],
+        locked_counts={"apple": 3},
+    )
+    result = verify_detections(_five_apples(), spec)
     assert result.accepted is False
     assert result.per_constraint["exact_count__apple"] is False
+
+
+def test_unlocked_count_stays_existential():
+    spec = ImageSpec(
+        counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],
+    )
+    result = verify_detections(_five_apples(), spec)
+    assert result.accepted is True
+    assert "exact_count__apple" not in result.per_constraint
+
+
+def test_class_nms_collapses_one_double_detected_lamp():
+    spec = ImageSpec(
+        objects=[ObjectSpec(id="lamp", label="lamp")],
+        locked_counts={"lamp": 1},
+    )
+    result = verify_detections(
+        [
+            Detection(label="lamp", score=0.91, box=[0.2, 0.2, 0.6, 0.7], predicted_color=None),
+            Detection(label="lamp", score=0.62, box=[0.22, 0.22, 0.58, 0.68], predicted_color=None),
+        ],
+        spec,
+    )
+    assert result.accepted is True
+    assert result.per_constraint["exact_count__lamp"] is True
+    assert len(result.detections) == 1
+    assert result.detections[0].score == 0.91
+
+    separated = verify_detections(
+        [
+            Detection(label="lamp", score=0.9, box=[0.05, 0.2, 0.3, 0.6], predicted_color=None),
+            Detection(label="lamp", score=0.8, box=[0.6, 0.2, 0.9, 0.6], predicted_color=None),
+        ],
+        spec,
+    )
+    assert separated.accepted is False
+    assert separated.per_constraint["exact_count__lamp"] is False
+    assert len(separated.detections) == 2
 
 
 def test_low_score_detections_are_ignored():
@@ -215,6 +257,9 @@ def test_smoke_cases_match_the_solver():
     assert len(sat_cases) == 4
     assert len(unsat_cases) == 2
     assert [case.spec_id for case in unsat_cases] == ["spatial_cycle", "impossible_inside"]
+    by_id = {case.spec_id: case for case in SMOKE_CASES}
+    assert by_id["count_apples"].spec.locked_counts == {"apple": 3}
+    assert by_id["four_object"].spec.locked_counts == {}
     for case in SMOKE_CASES:
         solved = solve(case.spec, seed=0)
         assert solved.sat is case.expect_sat, case.spec_id

@@ -53,6 +53,7 @@ SMOKE_CASES: tuple[SmokeCase, ...] = (
         expect_sat=True,
         spec=ImageSpec(
             counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],
+            locked_counts={"apple": 3},
             constraints=[
                 SpatialConstraint(relation="left_of", subject="apple_1", target="apple_2"),
                 SpatialConstraint(relation="left_of", subject="apple_2", target="apple_3"),

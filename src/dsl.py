@@ -1,9 +1,11 @@
 """Typed image specifications.
 
 Locked properties (object identity, color, size bounds, spatial relations,
-counts) are checked by the Z3 layout solver before any diffusion run. The
-optional ``open_prompt`` is unconstrained scene language and is ignored by
-the solver.
+and counts) are checked by the Z3 layout solver before any diffusion run.
+``locked_counts`` is a separate opt-in lock for the verifier: when a label
+is present, the image must contain exactly that many detections of it.
+Labels left out stay existential. The optional ``open_prompt`` is
+unconstrained scene language and is ignored by the solver.
 
 This module is CPU-only. It must not import torch, diffusers, or transformers.
 
@@ -145,6 +147,13 @@ class ImageSpec(BaseModel):
     objects: list[ObjectSpec] = Field(default_factory=list)
     counts: list[CountConstraint] = Field(default_factory=list)
     constraints: list[SpatialConstraint] = Field(default_factory=list)
+    locked_counts: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Opt-in exact detection counts, keyed by label. "
+            "Labels omitted here are existential."
+        ),
+    )
     open_prompt: Optional[str] = None
 
     def materialized_objects(self) -> list[ObjectSpec]:
@@ -196,6 +205,11 @@ class ImageSpec(BaseModel):
             names.append(constraint.track_name())
         if len(names) != len(set(names)):
             raise ValueError(f"duplicate constraint track names: {names}")
+        for label, count in self.locked_counts.items():
+            if not str(label).strip():
+                raise ValueError("locked count label is empty")
+            if count < 0:
+                raise ValueError(f"locked count for {label!r} is negative")
         return self
 
 
