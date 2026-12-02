@@ -182,10 +182,11 @@ def test_unsat_spatial_cycle():
     assert result.layout is None
     _assert_result_timing(result)
     core = set(result.unsat_core)
-    # Non-strict left-of is satisfiable for zero-width boxes, so the size
-    # floors are part of the conflict together with the three-cycle.
+    # Positive area lives in the canvas constraints. Default size floors are
+    # soft, so they must not show up in this core.
     assert {"left_of__a__b", "left_of__b__c", "left_of__c__a"} <= core
-    assert {"min_size__a", "min_size__b", "min_size__c"} <= core
+    assert {"canvas__a", "canvas__b", "canvas__c"} <= core
+    assert not any(name.startswith("min_size__") for name in core)
 
 
 def test_unsat_impossible_sizing():
@@ -323,3 +324,53 @@ def test_render_layout_writes_png(tmp_path):
     payload = out.read_bytes()
     assert payload.startswith(b"\x89PNG\r\n\x1a\n")
     assert len(payload) > 1000
+
+
+def test_soft_priors_do_not_reject_a_tight_valid_spec():
+    """A user-locked size outside the category prior is still satisfiable."""
+    spec = ImageSpec(objects=[ObjectSpec(id="big", label="apple", min_size=0.6)])
+    result = solve(spec, seed=0)
+    assert result.sat is True
+    box = result.boxes["big"]
+    assert box.width >= 0.6 - 1e-4
+    assert box.height >= 0.6 - 1e-4
+
+    packed = ImageSpec(
+        objects=[
+            ObjectSpec(id="a", label="apple", min_size=0.3),
+            ObjectSpec(id="b", label="apple", min_size=0.3),
+            ObjectSpec(id="c", label="apple", min_size=0.3),
+        ],
+        constraints=[
+            SpatialConstraint(relation="left_of", subject="a", target="b"),
+            SpatialConstraint(relation="left_of", subject="b", target="c"),
+        ],
+    )
+    packed_result = solve(packed, seed=0)
+    assert packed_result.sat is True
+
+
+def test_count_apples_and_four_object_follow_soft_priors():
+    from scripts.run_e2e import SMOKE_CASES
+
+    apples = next(case for case in SMOKE_CASES if case.spec_id == "count_apples")
+    apple_result = solve(apples.spec, seed=0)
+    assert apple_result.sat is True
+    boxes = [apple_result.boxes[f"apple_{index}"] for index in (1, 2, 3)]
+    for box in boxes:
+        aspect = box.width / box.height
+        assert 0.7 <= aspect <= 1.4
+        assert box.width >= 0.1
+        assert box.height >= 0.1
+    for left, right in zip(boxes, boxes[1:]):
+        assert right.x1 >= left.x2 + 0.02
+        assert abs(left.width - right.width) <= 0.09
+        assert abs(left.height - right.height) <= 0.09
+
+    room = next(case for case in SMOKE_CASES if case.spec_id == "four_object")
+    room_result = solve(room.spec, seed=0)
+    assert room_result.sat is True
+    sofa = room_result.boxes["sofa"]
+    lamp = room_result.boxes["lamp"]
+    assert sofa.width / sofa.height >= 1.5
+    assert lamp.height / lamp.width >= 1.4

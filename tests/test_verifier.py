@@ -175,6 +175,24 @@ def test_inside_and_non_overlapping_tolerances():
     assert separated.accepted is True
 
 
+def test_extra_detections_fail_exact_count():
+    spec = ImageSpec(
+        counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],
+    )
+    detections = [
+        Detection(
+            label="apple",
+            score=0.9,
+            box=[0.02 + index * 0.18, 0.2, 0.16 + index * 0.18, 0.4],
+            predicted_color=None,
+        )
+        for index in range(5)
+    ]
+    result = verify_detections(detections, spec)
+    assert result.accepted is False
+    assert result.per_constraint["exact_count__apple"] is False
+
+
 def test_low_score_detections_are_ignored():
     result = verify_detections(
         [

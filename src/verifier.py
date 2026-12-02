@@ -17,12 +17,14 @@ Unset colors and unset size bounds are not scored.
 from __future__ import annotations
 
 import time
+from collections import Counter
 from typing import Optional, Sequence, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from dsl import ImageSpec, ObjectSpec, Relation, SpatialConstraint
 from metrics import elapsed_ms
+from priors import normalize_label
 
 # GenEval position checks compare object centers. Equality does not count.
 INSIDE_COVERAGE = 0.6
@@ -263,14 +265,16 @@ def verify_detections(
     detections: Sequence[Union[Detection, tuple]],
     spec: ImageSpec,
     *,
-    score_threshold: float = 0.3,
+    score_threshold: float = 0.35,
 ) -> VerificationResult:
     """Score locked properties against an injective detection assignment.
 
     ``detections`` entries are :class:`Detection` objects or tuples
     ``(label, score, [x1, y1, x2, y2], predicted_color)``. Hits below
     ``score_threshold`` are ignored. Open properties (unset color, unset size,
-    ``open_prompt``) are omitted from ``per_constraint``.
+    ``open_prompt``) are omitted from ``per_constraint``. Locked counts are
+    exact: ``exact_count__<label>`` is true only when the filtered detections
+    of that normalized label equal the spec count.
     """
     started = time.perf_counter()
     if not isinstance(spec, ImageSpec):
@@ -291,6 +295,7 @@ def verify_detections(
         eligible,
         pools,
     )
+    per_constraint.update(_exact_count_results(objects, eligible))
     matched = {
         object_id: [float(value) for value in eligible[index].box]
         for object_id, index in assignment.items()
@@ -303,6 +308,23 @@ def verify_detections(
         verify_time_ms=elapsed,
         detections=eligible,
     )
+
+
+def _count_key(label: str) -> str:
+    return normalize_label(label).replace(" ", "_")
+
+
+def _exact_count_results(
+    objects: list[ObjectSpec],
+    detections: list[Detection],
+) -> dict[str, bool]:
+    """Require the filtered detection count of each label to equal the spec."""
+    expected = Counter(_count_key(obj.label) for obj in objects)
+    found = Counter(_count_key(detection.label) for detection in detections)
+    return {
+        f"exact_count__{label}": found[label] == count
+        for label, count in expected.items()
+    }
 
 
 def _clip_unit_box(box: Sequence[float]) -> list[float]:
@@ -359,15 +381,15 @@ def _text_labels(result: dict) -> list[str]:
 class GroundingVerifier:
     """GroundingDINO boxes plus CLIP colors for locked color attributes.
 
-    Models load on the first :meth:`verify` call. CLIP is loaded only when the
-    spec locks at least one color.
+    :meth:`load` pulls both models before a timed loop. :meth:`verify` still
+    loads whatever is missing, and CLIP runs only when a spec locks a color.
     """
 
     def __init__(
         self,
         device: str = "cuda",
         *,
-        score_threshold: float = 0.3,
+        score_threshold: float = 0.35,
         text_threshold: float = 0.25,
         grounding_model: str = GROUNDING_DINO_ID,
         clip_model: str = CLIP_ID,
@@ -381,6 +403,11 @@ class GroundingVerifier:
         self._dino_processor = None
         self._clip = None
         self._clip_processor = None
+
+    def load(self) -> None:
+        """Load GroundingDINO and CLIP so the first timed verify stays clean."""
+        self._ensure_dino()
+        self._ensure_clip()
 
     def _ensure_dino(self) -> None:
         if self._dino is not None:

@@ -5,7 +5,13 @@ from __future__ import annotations
 import pytest
 
 from dsl import ImageSpec, ObjectSpec
-from generator import build_gligen_conditioning, object_phrase
+from generator import (
+    DEFAULT_GLIGEN_BETA,
+    DEFAULT_NEGATIVE_PROMPT,
+    build_gligen_conditioning,
+    generate,
+    object_phrase,
+)
 from solver import Box, SolverResult
 
 
@@ -66,3 +72,13 @@ def test_unsat_result_is_rejected():
     unsat = SolverResult(sat=False, unsat_core=["left_of__a__b"], solve_time_ms=1.0)
     with pytest.raises(ValueError):
         build_gligen_conditioning(spec, unsat)
+
+
+def test_generation_defaults_suppress_watermarks_and_blend_layout():
+    import inspect
+
+    params = inspect.signature(generate).parameters
+    assert params["negative_prompt"].default == DEFAULT_NEGATIVE_PROMPT
+    assert "watermark" in DEFAULT_NEGATIVE_PROMPT
+    assert params["gligen_scheduled_sampling_beta"].default == DEFAULT_GLIGEN_BETA
+    assert DEFAULT_GLIGEN_BETA == 0.35

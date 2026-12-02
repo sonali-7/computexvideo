@@ -22,7 +22,7 @@ if _SRC.is_dir() and str(_SRC) not in sys.path:
 from dsl import CountConstraint, ImageSpec, ObjectSpec, SpatialConstraint
 from generator import generate, load_gligen_pipeline
 from metrics import RunRecord, append_run_record, resolve_device_name
-from solver import SolverResult, solve
+from solver import Box, SolverResult, solve
 from verifier import GroundingVerifier
 
 
@@ -301,6 +301,42 @@ def _log_error(out: Path, spec_id: str, exc: BaseException) -> None:
     print(f"details: {log_path}")
 
 
+def _warmup(pipe, verifier: GroundingVerifier, device: str) -> None:
+    """One untimed forward pass so CUDA init stays out of the spec timings."""
+    from PIL import Image
+
+    spec = ImageSpec(
+        objects=[ObjectSpec(id="box", label="box", color="red")],
+        open_prompt="a photo",
+    )
+    solved = SolverResult(
+        sat=True,
+        boxes={
+            "box": Box(
+                id="box",
+                label="box",
+                color="red",
+                x1=0.25,
+                y1=0.25,
+                x2=0.6,
+                y2=0.6,
+            )
+        },
+        solve_time_ms=0.0,
+    )
+    image, _gen_time_ms = generate(
+        spec,
+        solved,
+        device=device,
+        seed=0,
+        num_inference_steps=1,
+        pipe=pipe,
+    )
+    if image is None:
+        image = Image.new("RGB", (512, 512), "white")
+    verifier.verify(image, spec)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     out = Path(args.out)
@@ -316,6 +352,18 @@ def main(argv: list[str] | None = None) -> int:
     jsonl_path = out / "results.jsonl"
     pipe = None
     verifier = None
+    if gpu_ready:
+        try:
+            pipe = load_gligen_pipeline(args.device)
+            verifier = GroundingVerifier(args.device)
+            verifier.load()
+            print("warmup: one untimed generator and verifier pass")
+            _warmup(pipe, verifier, args.device)
+            print("warmup: done")
+        except Exception as exc:
+            _log_error(out, "warmup", exc)
+            pipe = None
+            verifier = None
     for case in SMOKE_CASES:
         solved = solve(case.spec, seed=args.seed)
         if not solved.sat:
@@ -351,10 +399,8 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         try:
-            if pipe is None:
-                pipe = load_gligen_pipeline(args.device)
-                verifier = GroundingVerifier(args.device)
-            assert verifier is not None
+            if pipe is None or verifier is None:
+                raise RuntimeError("models were not loaded before the timed loop")
             image, gen_time_ms = generate(
                 case.spec,
                 solved,

@@ -1,13 +1,15 @@
-"""QF_LRA bounding-box layout solver.
+"""Two-stage QF_LRA layout solver.
 
-Each object becomes a box ``(x1, y1, x2, y2)`` in the unit square, in image
-coordinates (x grows right, y grows down). Satisfiability is decided by Z3's
-``QF_LRA`` solver. Every spec constraint is added with ``assert_and_track``
-so an unsatisfiable spec returns the names of the constraints that conflict.
+Stage 1 is a ``z3.Solver`` over hard constraints only: the unit canvas,
+positive area, user-locked sizes, and spatial relations. Every hard
+constraint is ``assert_and_track``'d, so an unsat core names user conflicts
+and never a realism prior.
 
-A satisfiable spec is then sampled with a linear objective so ``seed`` selects
-one valid layout. This module is CPU-only and must not import torch,
-diffusers, or transformers.
+Stage 2 is ``z3.Optimize`` with those same hard constraints plus soft
+category priors, spacing, and a seeded center nudge. If the optimizer times
+out, the Stage 1 model is returned and the spec stays satisfiable.
+
+This module is CPU-only and must not import torch, diffusers, or transformers.
 """
 
 from __future__ import annotations
@@ -20,12 +22,21 @@ import z3
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from dsl import ImageSpec, ObjectSpec, Relation, SpatialConstraint
+from priors import get_prior, normalize_label
 
-# Inset so solved boxes sit inside the canvas instead of pinning to a corner.
+# Historical hard inset. Stage 1 no longer enforces it; Stage 2 prefers
+# ``SOFT_CANVAS_MARGIN`` instead.
 CANVAS_MARGIN = 0.02
-# Default floors/ceilings used when a spec leaves size unlocked.
+# Default floors/ceilings kept for callers that still ask what an unlocked
+# size would have been. They are not hard solver constraints.
 DEFAULT_MIN_SIZE = 0.08
 DEFAULT_MAX_SIZE = 0.70
+# Minimum positive extent so a box cannot collapse to a line.
+MIN_EXTENT = 1e-4
+SOFT_CANVAS_MARGIN = 0.05
+SOFT_RELATION_GAP = 0.03
+SAME_LABEL_SIZE_GAP = 0.08
+OPTIMIZE_TIMEOUT_MS = 1500
 
 
 class Box(BaseModel):
@@ -173,10 +184,11 @@ def _relation_expr(
     raise ValueError(f"unsupported relation {relation}")
 
 
-def _build_tracked(
+def _hard_constraints(
     objects: list[ObjectSpec],
     constraints: list[SpatialConstraint],
 ) -> tuple[dict[str, dict[str, z3.ArithRef]], list[tuple[str, z3.BoolRef]]]:
+    """Hard constraints only. Default sizes and margins are not included."""
     variables: dict[str, dict[str, z3.ArithRef]] = {}
     tracked: list[tuple[str, z3.BoolRef]] = []
     for obj in objects:
@@ -191,32 +203,35 @@ def _build_tracked(
             (
                 f"canvas__{obj.id}",
                 z3.And(
-                    box["x1"] >= CANVAS_MARGIN,
-                    box["y1"] >= CANVAS_MARGIN,
-                    box["x2"] <= 1 - CANVAS_MARGIN,
-                    box["y2"] <= 1 - CANVAS_MARGIN,
+                    box["x1"] >= 0,
+                    box["y1"] >= 0,
+                    box["x2"] <= 1,
+                    box["y2"] <= 1,
+                    box["x2"] >= box["x1"] + MIN_EXTENT,
+                    box["y2"] >= box["y1"] + MIN_EXTENT,
                 ),
             )
         )
-        min_size, max_size = effective_size_bounds(obj.min_size, obj.max_size)
-        tracked.append(
-            (
-                f"min_size__{obj.id}",
-                z3.And(
-                    box["x2"] >= box["x1"] + min_size,
-                    box["y2"] >= box["y1"] + min_size,
-                ),
+        if obj.min_size is not None:
+            tracked.append(
+                (
+                    f"min_size__{obj.id}",
+                    z3.And(
+                        box["x2"] >= box["x1"] + obj.min_size,
+                        box["y2"] >= box["y1"] + obj.min_size,
+                    ),
+                )
             )
-        )
-        tracked.append(
-            (
-                f"max_size__{obj.id}",
-                z3.And(
-                    box["x2"] <= box["x1"] + max_size,
-                    box["y2"] <= box["y1"] + max_size,
-                ),
+        if obj.max_size is not None:
+            tracked.append(
+                (
+                    f"max_size__{obj.id}",
+                    z3.And(
+                        box["x2"] <= box["x1"] + obj.max_size,
+                        box["y2"] <= box["y1"] + obj.max_size,
+                    ),
+                )
             )
-        )
     by_id = {obj.id: variables[obj.id] for obj in objects}
     for constraint in constraints:
         tracked.append(
@@ -240,58 +255,121 @@ def _new_core_solver() -> z3.Solver:
     return solver
 
 
-def _sample_model(
+def _gap_expr(
+    relation: Relation,
+    subject: dict[str, z3.ArithRef],
+    target: dict[str, z3.ArithRef],
+    gap: float,
+) -> Optional[z3.BoolRef]:
+    """Stricter copy of a directional or non-overlap relation, with a gap."""
+    if relation is Relation.LEFT_OF:
+        return subject["x2"] + gap <= target["x1"]
+    if relation is Relation.RIGHT_OF:
+        return subject["x1"] >= target["x2"] + gap
+    if relation is Relation.ABOVE:
+        return subject["y2"] + gap <= target["y1"]
+    if relation is Relation.BELOW:
+        return subject["y1"] >= target["y2"] + gap
+    if relation is Relation.NON_OVERLAPPING:
+        return z3.Or(
+            subject["x2"] + gap <= target["x1"],
+            target["x2"] + gap <= subject["x1"],
+            subject["y2"] + gap <= target["y1"],
+            target["y2"] + gap <= subject["y1"],
+        )
+    return None
+
+
+def _add_soft(opt: z3.Optimize, constraint: z3.BoolRef, weight: int) -> None:
+    opt.add_soft(constraint, weight=weight)
+
+
+def _add_soft_priors(
+    opt: z3.Optimize,
     objects: list[ObjectSpec],
+    constraints: list[SpatialConstraint],
+    variables: dict[str, dict[str, z3.ArithRef]],
+    seed: int,
+) -> None:
+    """Category shape, spacing, and a low-weight seeded center nudge."""
+    widths: dict[str, z3.ArithRef] = {}
+    heights: dict[str, z3.ArithRef] = {}
+    for obj in objects:
+        box = variables[obj.id]
+        width = box["x2"] - box["x1"]
+        height = box["y2"] - box["y1"]
+        widths[obj.id] = width
+        heights[obj.id] = height
+        prior = get_prior(obj.label)
+        _add_soft(opt, width >= prior.min_aspect * height, 5)
+        _add_soft(opt, width <= prior.max_aspect * height, 5)
+        _add_soft(opt, width >= prior.min_size, 3)
+        _add_soft(opt, height >= prior.min_size, 3)
+        _add_soft(opt, width <= prior.max_size, 3)
+        _add_soft(opt, height <= prior.max_size, 3)
+        _add_soft(
+            opt,
+            z3.And(
+                box["x1"] >= SOFT_CANVAS_MARGIN,
+                box["y1"] >= SOFT_CANVAS_MARGIN,
+                box["x2"] <= 1 - SOFT_CANVAS_MARGIN,
+                box["y2"] <= 1 - SOFT_CANVAS_MARGIN,
+            ),
+            2,
+        )
+
+    grouped: dict[str, list[str]] = {}
+    for obj in objects:
+        grouped.setdefault(normalize_label(obj.label), []).append(obj.id)
+    for object_ids in grouped.values():
+        for index, left in enumerate(object_ids):
+            for right in object_ids[index + 1 :]:
+                _add_soft(
+                    opt,
+                    z3.And(
+                        widths[left] - widths[right] <= SAME_LABEL_SIZE_GAP,
+                        widths[right] - widths[left] <= SAME_LABEL_SIZE_GAP,
+                        heights[left] - heights[right] <= SAME_LABEL_SIZE_GAP,
+                        heights[right] - heights[left] <= SAME_LABEL_SIZE_GAP,
+                    ),
+                    4,
+                )
+
+    for constraint in constraints:
+        gapped = _gap_expr(
+            constraint.relation,
+            variables[constraint.subject],
+            variables[constraint.target],
+            SOFT_RELATION_GAP,
+        )
+        if gapped is not None:
+            _add_soft(opt, gapped, 2)
+
+    rng = random.Random(seed)
+    for obj in objects:
+        box = variables[obj.id]
+        center_x = (box["x1"] + box["x2"]) / 2
+        center_y = (box["y1"] + box["y2"]) / 2
+        target_x = rng.uniform(0.2, 0.8)
+        target_y = rng.uniform(0.2, 0.8)
+        # Equality is the nudge. Weight 1 loses to aspect, size, and spacing.
+        _add_soft(opt, center_x == target_x, 1)
+        _add_soft(opt, center_y == target_y, 1)
+
+
+def _optimize_model(
+    objects: list[ObjectSpec],
+    constraints: list[SpatialConstraint],
     variables: dict[str, dict[str, z3.ArithRef]],
     tracked: list[tuple[str, z3.BoolRef]],
     seed: int,
 ) -> Optional[z3.ModelRef]:
-    """Pick a feasible layout near a seed-determined target.
-
-    Hard constraints stay linear. Soft L1 penalties pull each edge toward a
-    random feasible-looking target so repeated solves of one spec vary, and a
-    second lexicographic objective breaks remaining ties. The result is a
-    vertex only when the spec leaves no slack.
-    """
+    """Stage 2. ``None`` means the caller should keep the Stage 1 model."""
     opt = z3.Optimize()
-    opt.set("timeout", 10_000)
+    opt.set("timeout", OPTIMIZE_TIMEOUT_MS)
     for _name, expr in tracked:
         opt.add(expr)
-
-    rng = random.Random(seed)
-    available = 1 - 2 * CANVAS_MARGIN
-    slacks: list[z3.ArithRef] = []
-    if available > 0:
-        for obj in objects:
-            min_size, max_size = effective_size_bounds(obj.min_size, obj.max_size)
-            high = min(max_size, available)
-            low = min(min_size, high)
-            width = rng.uniform(low, high)
-            height = rng.uniform(low, high)
-            x1 = rng.uniform(CANVAS_MARGIN, CANVAS_MARGIN + available - width)
-            y1 = rng.uniform(CANVAS_MARGIN, CANVAS_MARGIN + available - height)
-            targets = {
-                "x1": x1,
-                "y1": y1,
-                "x2": x1 + width,
-                "y2": y1 + height,
-            }
-            for edge, target in targets.items():
-                positive = z3.Real(f"sp_{obj.id}_{edge}")
-                negative = z3.Real(f"sn_{obj.id}_{edge}")
-                opt.add(positive >= 0, negative >= 0)
-                opt.add(variables[obj.id][edge] - target == positive - negative)
-                slacks.extend((positive, negative))
-
-    if slacks:
-        opt.minimize(z3.Sum(slacks))
-    tie_break = []
-    for obj in objects:
-        for edge, var in variables[obj.id].items():
-            tie_break.append(rng.uniform(-1.0, 1.0) * var)
-    if tie_break:
-        opt.minimize(z3.Sum(tie_break))
-
+    _add_soft_priors(opt, objects, constraints, variables, seed)
     if opt.check() != z3.sat:
         return None
     return opt.model()
@@ -318,17 +396,18 @@ def _boxes_from_model(
 
 
 def solve(spec: Union[ImageSpec, dict], seed: int = 0) -> SolverResult:
-    """Solve ``spec`` and, when it is satisfiable, sample one layout for ``seed``.
+    """Solve ``spec``. ``seed`` only nudges a satisfiable layout.
 
-    Satisfiability does not depend on ``seed``. The seed only chooses among
-    models of a satisfiable spec. The same seed returns the same boxes.
+    Stage 1 decides satisfiability from hard constraints. Stage 2 adds soft
+    priors and the seeded center preference. ``solve_time_ms`` covers both
+    stages. The same seed returns the same boxes.
     """
     started = time.perf_counter()
     if not isinstance(spec, ImageSpec):
         spec = ImageSpec.model_validate(spec)
 
     objects = spec.materialized_objects()
-    variables, tracked = _build_tracked(objects, spec.constraints)
+    variables, tracked = _hard_constraints(objects, spec.constraints)
     solver = _new_core_solver()
     for name, expr in tracked:
         solver.assert_and_track(expr, name)
@@ -346,7 +425,7 @@ def solve(spec: Union[ImageSpec, dict], seed: int = 0) -> SolverResult:
             solve_time_ms=elapsed_ms,
         )
 
-    model = _sample_model(objects, variables, tracked, seed)
+    model = _optimize_model(objects, spec.constraints, variables, tracked, seed)
     if model is None:
         model = solver.model()
     elapsed_ms = (time.perf_counter() - started) * 1000.0

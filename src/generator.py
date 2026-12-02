@@ -21,6 +21,10 @@ from metrics import elapsed_ms
 from solver import SolverResult
 
 DEFAULT_GLIGEN_MODEL = "masterful/gligen-1-4-generation-text-box"
+DEFAULT_NEGATIVE_PROMPT = (
+    "watermark, text, logo, stock photo, blurry, deformed, ugly"
+)
+DEFAULT_GLIGEN_BETA = 0.35
 
 _PIPELINES: dict[tuple[str, str], Any] = {}
 
@@ -157,6 +161,7 @@ def _generation_kwargs(
     num_inference_steps: int,
     generator: Any,
     gligen_scheduled_sampling_beta: float,
+    negative_prompt: str,
     callback_on_step_end: Any,
     callback_on_step_end_tensor_inputs: Optional[list[str]],
 ) -> dict[str, Any]:
@@ -167,6 +172,7 @@ def _generation_kwargs(
     """
     kwargs: dict[str, Any] = {
         "prompt": conditioning.prompt,
+        "negative_prompt": negative_prompt,
         "gligen_phrases": conditioning.gligen_phrases,
         "gligen_boxes": conditioning.gligen_boxes,
         "gligen_scheduled_sampling_beta": gligen_scheduled_sampling_beta,
@@ -190,7 +196,8 @@ def generate(
     device: str = "cuda",
     seed: int = 0,
     num_inference_steps: int = 30,
-    gligen_scheduled_sampling_beta: float = 1.0,
+    gligen_scheduled_sampling_beta: float = DEFAULT_GLIGEN_BETA,
+    negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
     pipe: Any = None,
     callback_on_step_end: Any = None,
     callback_on_step_end_tensor_inputs: Optional[list[str]] = None,
@@ -212,6 +219,7 @@ def generate(
         num_inference_steps=num_inference_steps,
         generator=generator,
         gligen_scheduled_sampling_beta=gligen_scheduled_sampling_beta,
+        negative_prompt=negative_prompt,
         callback_on_step_end=callback_on_step_end,
         callback_on_step_end_tensor_inputs=callback_on_step_end_tensor_inputs,
     )
@@ -224,7 +232,9 @@ def generate(
 
 
 __all__ = [
+    "DEFAULT_GLIGEN_BETA",
     "DEFAULT_GLIGEN_MODEL",
+    "DEFAULT_NEGATIVE_PROMPT",
     "GligenConditioning",
     "build_gligen_conditioning",
     "generate",
