@@ -4,9 +4,12 @@ Prompt and box construction is pure CPU. ``torch`` and ``diffusers`` are
 imported only when a pipeline is loaded or a call is executed, so this module
 can be imported in the CPU test suite.
 
-Phase 3 can pass ``callback_on_step_end`` through :func:`generate` without
-changing the call shape. The intended tensor input for a Tweedie probe is
-``["latents"]``.
+For the Phase 3 early-denoising probe, pass ``probe=X0Capture(steps)`` to
+:func:`generate`. ``StableDiffusionGLIGENPipeline`` has no
+``callback_on_step_end`` (only a legacy post-step ``callback``), so the probe
+wraps ``scheduler.step`` instead; see ``probe.py``. The
+``callback_on_step_end`` arguments below only work with pipelines that
+support them and will raise a ``TypeError`` on GLIGEN.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 
 from dsl import ImageSpec, ObjectSpec
 from metrics import elapsed_ms
+from probe import X0Capture
 from solver import SolverResult
 
 DEFAULT_GLIGEN_MODEL = "masterful/gligen-1-4-generation-text-box"
@@ -202,12 +206,16 @@ def generate(
     callback_on_step_end: Any = None,
     callback_on_step_end_tensor_inputs: Optional[list[str]] = None,
     model_id: str = DEFAULT_GLIGEN_MODEL,
+    probe: Optional[X0Capture] = None,
 ) -> tuple[Image.Image, float]:
     """Sample one image. Returns the PIL image and generation time in milliseconds.
 
     Timing wraps the denoising call. Pipeline loading is not included. On CUDA
     the clock is a pair of ``torch.cuda.Event`` objects; on CPU it is
-    ``time.perf_counter``.
+    ``time.perf_counter``. When ``probe`` is given, x0-hat tensors are kept on
+    ``probe.captured`` and decoding them is left to the caller, so decode and
+    detector cost are measured separately from ``gen_time_ms``. The capture
+    itself adds only a few elementwise tensor ops per probed step.
     """
     conditioning = build_gligen_conditioning(spec, result)
     torch = _torch()
@@ -225,8 +233,10 @@ def generate(
     )
 
     def _run() -> Image.Image:
-        output = pipeline(**kwargs)
-        return output.images[0]
+        if probe is None:
+            return pipeline(**kwargs).images[0]
+        with probe.attach(pipeline.scheduler):
+            return pipeline(**kwargs).images[0]
 
     return elapsed_ms(device, _run)
 
