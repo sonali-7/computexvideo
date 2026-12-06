@@ -89,6 +89,11 @@ def _phrase(obj: ObjectSpec) -> str:
     return f"{color} {label}"
 
 
+def _article(phrase: str) -> str:
+    """"an" before a vowel letter, else "a". Good enough for object nouns and colors."""
+    return "an" if phrase[:1].lower() in "aeiou" else "a"
+
+
 def spec_to_prompt(spec: ImageSpec) -> str:
     """Render a spec as the sentence a user would type with no layout tool.
 
@@ -113,7 +118,7 @@ def spec_to_prompt(spec: ImageSpec) -> str:
                 inventory.append(f"{_NUMBER_WORDS.get(count, str(count))} {_plural(phrase)}")
         else:
             names[obj.id] = f"the {phrase}"
-            inventory.append(f"a {phrase}")
+            inventory.append(f"{_article(phrase)} {phrase}")
     parts: list[str] = []
     if inventory:
         parts.append("a photo of " + ", ".join(inventory))

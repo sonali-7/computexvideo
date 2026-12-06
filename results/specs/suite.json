@@ -1,0 +1,2181 @@
+[
+  {
+    "spec_id": "easy_000_single_color",
+    "bucket": "easy",
+    "family": "single_color",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "chair",
+          "label": "chair",
+          "color": "brown"
+        }
+      ],
+      "counts": [],
+      "constraints": [],
+      "locked_counts": {},
+      "open_prompt": "in a living room, soft morning light"
+    }
+  },
+  {
+    "spec_id": "easy_001_pair_relation",
+    "bucket": "easy",
+    "family": "pair_relation",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "backpack",
+          "label": "backpack"
+        },
+        {
+          "id": "bed",
+          "label": "bed"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "backpack",
+          "target": "bed"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom, warm evening light"
+    }
+  },
+  {
+    "spec_id": "easy_002_pair_colored",
+    "bucket": "easy",
+    "family": "pair_colored",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "plant",
+          "label": "plant",
+          "color": "brown"
+        },
+        {
+          "id": "lamp",
+          "label": "lamp",
+          "color": "orange"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "plant",
+          "target": "lamp"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom, soft morning light"
+    }
+  },
+  {
+    "spec_id": "easy_003_pair_count",
+    "bucket": "easy",
+    "family": "pair_count",
+    "split": "test",
+    "spec": {
+      "objects": [],
+      "counts": [
+        {
+          "label": "chair",
+          "count": 2,
+          "id_prefix": "chair"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "chair_1",
+          "target": "chair_2"
+        }
+      ],
+      "locked_counts": {
+        "chair": 2
+      },
+      "open_prompt": "in a bedroom, warm evening light"
+    }
+  },
+  {
+    "spec_id": "easy_004_single_color",
+    "bucket": "easy",
+    "family": "single_color",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "clock",
+          "label": "clock",
+          "color": "yellow"
+        }
+      ],
+      "counts": [],
+      "constraints": [],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom"
+    }
+  },
+  {
+    "spec_id": "easy_005_pair_relation",
+    "bucket": "easy",
+    "family": "pair_relation",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "bird",
+          "label": "bird"
+        },
+        {
+          "id": "bench",
+          "label": "bench"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "below",
+          "subject": "bench",
+          "target": "bird"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a park, warm evening light"
+    }
+  },
+  {
+    "spec_id": "easy_006_pair_colored",
+    "bucket": "easy",
+    "family": "pair_colored",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "orange",
+          "label": "orange",
+          "color": "purple"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl",
+          "color": "green"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "below",
+          "subject": "bowl",
+          "target": "orange"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, soft morning light"
+    }
+  },
+  {
+    "spec_id": "easy_007_pair_count",
+    "bucket": "easy",
+    "family": "pair_count",
+    "split": "dev",
+    "spec": {
+      "objects": [],
+      "counts": [
+        {
+          "label": "chair",
+          "count": 2,
+          "id_prefix": "chair"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "chair_1",
+          "target": "chair_2"
+        }
+      ],
+      "locked_counts": {
+        "chair": 2
+      },
+      "open_prompt": "in a living room, a studio photo"
+    }
+  },
+  {
+    "spec_id": "easy_008_single_color",
+    "bucket": "easy",
+    "family": "single_color",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "umbrella",
+          "label": "umbrella",
+          "color": "blue"
+        }
+      ],
+      "counts": [],
+      "constraints": [],
+      "locked_counts": {},
+      "open_prompt": "in a park"
+    }
+  },
+  {
+    "spec_id": "easy_009_pair_relation",
+    "bucket": "easy",
+    "family": "pair_relation",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "book",
+          "label": "book"
+        },
+        {
+          "id": "plant",
+          "label": "plant"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "below",
+          "subject": "plant",
+          "target": "book"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom"
+    }
+  },
+  {
+    "spec_id": "easy_010_pair_colored",
+    "bucket": "easy",
+    "family": "pair_colored",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "lamp",
+          "label": "lamp",
+          "color": "purple"
+        },
+        {
+          "id": "chair",
+          "label": "chair",
+          "color": "black"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "below",
+          "subject": "chair",
+          "target": "lamp"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom, overcast day"
+    }
+  },
+  {
+    "spec_id": "easy_011_pair_count",
+    "bucket": "easy",
+    "family": "pair_count",
+    "split": "test",
+    "spec": {
+      "objects": [],
+      "counts": [
+        {
+          "label": "plant",
+          "count": 2,
+          "color": "blue",
+          "id_prefix": "plant"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "plant_1",
+          "target": "plant_2"
+        }
+      ],
+      "locked_counts": {
+        "plant": 2
+      },
+      "open_prompt": "in a living room, soft morning light"
+    }
+  },
+  {
+    "spec_id": "easy_012_single_color",
+    "bucket": "easy",
+    "family": "single_color",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "banana",
+          "label": "banana",
+          "color": "red"
+        }
+      ],
+      "counts": [],
+      "constraints": [],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, soft morning light"
+    }
+  },
+  {
+    "spec_id": "easy_013_pair_relation",
+    "bucket": "easy",
+    "family": "pair_relation",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "orange",
+          "label": "orange"
+        },
+        {
+          "id": "plate",
+          "label": "plate"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "orange",
+          "target": "plate"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table"
+    }
+  },
+  {
+    "spec_id": "easy_014_pair_colored",
+    "bucket": "easy",
+    "family": "pair_colored",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "chair",
+          "label": "chair",
+          "color": "orange"
+        },
+        {
+          "id": "clock",
+          "label": "clock",
+          "color": "pink"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "chair",
+          "target": "clock"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a living room, warm evening light"
+    }
+  },
+  {
+    "spec_id": "easy_015_pair_count",
+    "bucket": "easy",
+    "family": "pair_count",
+    "split": "dev",
+    "spec": {
+      "objects": [],
+      "counts": [
+        {
+          "label": "bird",
+          "count": 2,
+          "id_prefix": "bird"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "bird_1",
+          "target": "bird_2"
+        }
+      ],
+      "locked_counts": {
+        "bird": 2
+      },
+      "open_prompt": "in a park"
+    }
+  },
+  {
+    "spec_id": "easy_016_single_color",
+    "bucket": "easy",
+    "family": "single_color",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "vase",
+          "label": "vase",
+          "color": "orange"
+        }
+      ],
+      "counts": [],
+      "constraints": [],
+      "locked_counts": {},
+      "open_prompt": "in a living room, soft morning light"
+    }
+  },
+  {
+    "spec_id": "easy_017_pair_relation",
+    "bucket": "easy",
+    "family": "pair_relation",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "plant",
+          "label": "plant"
+        },
+        {
+          "id": "lamp",
+          "label": "lamp"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "below",
+          "subject": "lamp",
+          "target": "plant"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a living room, soft morning light"
+    }
+  },
+  {
+    "spec_id": "easy_018_pair_colored",
+    "bucket": "easy",
+    "family": "pair_colored",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "book",
+          "label": "book",
+          "color": "brown"
+        },
+        {
+          "id": "clock",
+          "label": "clock",
+          "color": "yellow"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "book",
+          "target": "clock"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom"
+    }
+  },
+  {
+    "spec_id": "easy_019_pair_count",
+    "bucket": "easy",
+    "family": "pair_count",
+    "split": "test",
+    "spec": {
+      "objects": [],
+      "counts": [
+        {
+          "label": "clock",
+          "count": 2,
+          "id_prefix": "clock"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "clock_1",
+          "target": "clock_2"
+        }
+      ],
+      "locked_counts": {
+        "clock": 2
+      },
+      "open_prompt": "in a living room, a studio photo"
+    }
+  },
+  {
+    "spec_id": "hard_000_count_chain",
+    "bucket": "hard",
+    "family": "count_chain",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "plate",
+          "label": "plate",
+          "color": "black"
+        }
+      ],
+      "counts": [
+        {
+          "label": "bottle",
+          "count": 3,
+          "id_prefix": "bottle"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "right_of",
+          "subject": "bottle_2",
+          "target": "bottle_1"
+        },
+        {
+          "relation": "right_of",
+          "subject": "bottle_3",
+          "target": "bottle_2"
+        },
+        {
+          "relation": "right_of",
+          "subject": "bottle_3",
+          "target": "plate"
+        },
+        {
+          "relation": "below",
+          "subject": "bottle_2",
+          "target": "bottle_1"
+        },
+        {
+          "relation": "below",
+          "subject": "plate",
+          "target": "bottle_1"
+        }
+      ],
+      "locked_counts": {
+        "bottle": 3
+      },
+      "open_prompt": "on a wooden table"
+    }
+  },
+  {
+    "spec_id": "hard_001_multi_object",
+    "bucket": "hard",
+    "family": "multi_object",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "sofa",
+          "label": "sofa"
+        },
+        {
+          "id": "plant",
+          "label": "plant"
+        },
+        {
+          "id": "tv",
+          "label": "tv"
+        },
+        {
+          "id": "clock",
+          "label": "clock",
+          "color": "red"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "tv",
+          "target": "plant"
+        },
+        {
+          "relation": "left_of",
+          "subject": "tv",
+          "target": "sofa"
+        },
+        {
+          "relation": "above",
+          "subject": "plant",
+          "target": "sofa"
+        },
+        {
+          "relation": "left_of",
+          "subject": "clock",
+          "target": "tv"
+        },
+        {
+          "relation": "non_overlapping",
+          "subject": "sofa",
+          "target": "clock"
+        },
+        {
+          "relation": "non_overlapping",
+          "subject": "plant",
+          "target": "clock"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a living room"
+    }
+  },
+  {
+    "spec_id": "hard_002_containment",
+    "bucket": "hard",
+    "family": "containment",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "apple",
+          "label": "apple",
+          "color": "pink"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl",
+          "color": "black"
+        },
+        {
+          "id": "banana",
+          "label": "banana"
+        },
+        {
+          "id": "plate",
+          "label": "plate"
+        },
+        {
+          "id": "book",
+          "label": "book"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "inside",
+          "subject": "apple",
+          "target": "bowl"
+        },
+        {
+          "relation": "left_of",
+          "subject": "plate",
+          "target": "book"
+        },
+        {
+          "relation": "right_of",
+          "subject": "bowl",
+          "target": "banana"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table"
+    }
+  },
+  {
+    "spec_id": "hard_003_colored_scene",
+    "bucket": "hard",
+    "family": "colored_scene",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "banana",
+          "label": "banana",
+          "color": "brown"
+        },
+        {
+          "id": "orange",
+          "label": "orange",
+          "color": "purple"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl",
+          "color": "red"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "banana",
+          "target": "bowl"
+        },
+        {
+          "relation": "above",
+          "subject": "banana",
+          "target": "orange"
+        },
+        {
+          "relation": "right_of",
+          "subject": "bowl",
+          "target": "orange"
+        },
+        {
+          "relation": "below",
+          "subject": "bowl",
+          "target": "banana"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, soft morning light"
+    }
+  },
+  {
+    "spec_id": "hard_004_sized_chain",
+    "bucket": "hard",
+    "family": "sized_chain",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "bed",
+          "label": "bed",
+          "color": "white"
+        },
+        {
+          "id": "backpack",
+          "label": "backpack",
+          "color": "orange",
+          "min_size": 0.28
+        },
+        {
+          "id": "clock",
+          "label": "clock",
+          "min_size": 0.28
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "right_of",
+          "subject": "bed",
+          "target": "backpack"
+        },
+        {
+          "relation": "right_of",
+          "subject": "clock",
+          "target": "bed"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom, soft morning light"
+    }
+  },
+  {
+    "spec_id": "hard_005_count_chain",
+    "bucket": "hard",
+    "family": "count_chain",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "book",
+          "label": "book",
+          "color": "brown"
+        }
+      ],
+      "counts": [
+        {
+          "label": "lamp",
+          "count": 3,
+          "id_prefix": "lamp"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "lamp_1",
+          "target": "lamp_2"
+        },
+        {
+          "relation": "right_of",
+          "subject": "lamp_3",
+          "target": "lamp_2"
+        },
+        {
+          "relation": "above",
+          "subject": "book",
+          "target": "lamp_2"
+        },
+        {
+          "relation": "right_of",
+          "subject": "lamp_3",
+          "target": "lamp_1"
+        },
+        {
+          "relation": "above",
+          "subject": "lamp_1",
+          "target": "lamp_2"
+        }
+      ],
+      "locked_counts": {
+        "lamp": 3
+      },
+      "open_prompt": "in a bedroom, a studio photo"
+    }
+  },
+  {
+    "spec_id": "hard_006_multi_object",
+    "bucket": "hard",
+    "family": "multi_object",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "plant",
+          "label": "plant"
+        },
+        {
+          "id": "chair",
+          "label": "chair"
+        },
+        {
+          "id": "bed",
+          "label": "bed",
+          "color": "black"
+        },
+        {
+          "id": "lamp",
+          "label": "lamp"
+        },
+        {
+          "id": "backpack",
+          "label": "backpack"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "lamp",
+          "target": "chair"
+        },
+        {
+          "relation": "below",
+          "subject": "lamp",
+          "target": "bed"
+        },
+        {
+          "relation": "below",
+          "subject": "backpack",
+          "target": "chair"
+        },
+        {
+          "relation": "right_of",
+          "subject": "bed",
+          "target": "backpack"
+        },
+        {
+          "relation": "left_of",
+          "subject": "lamp",
+          "target": "backpack"
+        },
+        {
+          "relation": "non_overlapping",
+          "subject": "plant",
+          "target": "lamp"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom, overcast day"
+    }
+  },
+  {
+    "spec_id": "hard_007_containment",
+    "bucket": "hard",
+    "family": "containment",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "apple",
+          "label": "apple",
+          "color": "white"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl",
+          "color": "purple"
+        },
+        {
+          "id": "vase",
+          "label": "vase"
+        },
+        {
+          "id": "plate",
+          "label": "plate"
+        },
+        {
+          "id": "cup",
+          "label": "cup"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "inside",
+          "subject": "apple",
+          "target": "bowl"
+        },
+        {
+          "relation": "below",
+          "subject": "bowl",
+          "target": "vase"
+        },
+        {
+          "relation": "above",
+          "subject": "cup",
+          "target": "plate"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, warm evening light"
+    }
+  },
+  {
+    "spec_id": "hard_008_colored_scene",
+    "bucket": "hard",
+    "family": "colored_scene",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "bed",
+          "label": "bed",
+          "color": "brown"
+        },
+        {
+          "id": "clock",
+          "label": "clock",
+          "color": "yellow"
+        },
+        {
+          "id": "book",
+          "label": "book",
+          "color": "purple"
+        },
+        {
+          "id": "backpack",
+          "label": "backpack",
+          "color": "white"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "book",
+          "target": "backpack"
+        },
+        {
+          "relation": "right_of",
+          "subject": "backpack",
+          "target": "bed"
+        },
+        {
+          "relation": "below",
+          "subject": "book",
+          "target": "clock"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom"
+    }
+  },
+  {
+    "spec_id": "hard_009_sized_chain",
+    "bucket": "hard",
+    "family": "sized_chain",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "apple",
+          "label": "apple",
+          "min_size": 0.31
+        },
+        {
+          "id": "banana",
+          "label": "banana",
+          "color": "yellow"
+        },
+        {
+          "id": "plate",
+          "label": "plate",
+          "min_size": 0.26
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "right_of",
+          "subject": "plate",
+          "target": "banana"
+        },
+        {
+          "relation": "right_of",
+          "subject": "apple",
+          "target": "plate"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, warm evening light"
+    }
+  },
+  {
+    "spec_id": "hard_010_count_chain",
+    "bucket": "hard",
+    "family": "count_chain",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "lamp",
+          "label": "lamp"
+        },
+        {
+          "id": "chair",
+          "label": "chair"
+        }
+      ],
+      "counts": [
+        {
+          "label": "plant",
+          "count": 3,
+          "color": "red",
+          "id_prefix": "plant"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "plant_1",
+          "target": "plant_2"
+        },
+        {
+          "relation": "left_of",
+          "subject": "plant_2",
+          "target": "plant_3"
+        },
+        {
+          "relation": "below",
+          "subject": "plant_3",
+          "target": "plant_1"
+        },
+        {
+          "relation": "above",
+          "subject": "chair",
+          "target": "lamp"
+        },
+        {
+          "relation": "left_of",
+          "subject": "plant_2",
+          "target": "chair"
+        }
+      ],
+      "locked_counts": {
+        "plant": 3
+      },
+      "open_prompt": "in a bedroom, warm evening light"
+    }
+  },
+  {
+    "spec_id": "hard_011_multi_object",
+    "bucket": "hard",
+    "family": "multi_object",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "dog",
+          "label": "dog"
+        },
+        {
+          "id": "bench",
+          "label": "bench",
+          "color": "black"
+        },
+        {
+          "id": "bird",
+          "label": "bird"
+        },
+        {
+          "id": "umbrella",
+          "label": "umbrella",
+          "color": "orange"
+        },
+        {
+          "id": "bicycle",
+          "label": "bicycle"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "dog",
+          "target": "bird"
+        },
+        {
+          "relation": "above",
+          "subject": "dog",
+          "target": "bird"
+        },
+        {
+          "relation": "left_of",
+          "subject": "dog",
+          "target": "bench"
+        },
+        {
+          "relation": "left_of",
+          "subject": "umbrella",
+          "target": "bird"
+        },
+        {
+          "relation": "below",
+          "subject": "umbrella",
+          "target": "bicycle"
+        },
+        {
+          "relation": "non_overlapping",
+          "subject": "dog",
+          "target": "umbrella"
+        },
+        {
+          "relation": "non_overlapping",
+          "subject": "bench",
+          "target": "umbrella"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a park, warm evening light"
+    }
+  },
+  {
+    "spec_id": "hard_012_containment",
+    "bucket": "hard",
+    "family": "containment",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "orange",
+          "label": "orange",
+          "color": "yellow"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl",
+          "color": "white"
+        },
+        {
+          "id": "plate",
+          "label": "plate"
+        },
+        {
+          "id": "apple",
+          "label": "apple"
+        },
+        {
+          "id": "cup",
+          "label": "cup"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "inside",
+          "subject": "orange",
+          "target": "bowl"
+        },
+        {
+          "relation": "right_of",
+          "subject": "plate",
+          "target": "cup"
+        },
+        {
+          "relation": "right_of",
+          "subject": "plate",
+          "target": "bowl"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, soft morning light"
+    }
+  },
+  {
+    "spec_id": "hard_013_colored_scene",
+    "bucket": "hard",
+    "family": "colored_scene",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "banana",
+          "label": "banana",
+          "color": "brown"
+        },
+        {
+          "id": "book",
+          "label": "book",
+          "color": "blue"
+        },
+        {
+          "id": "plate",
+          "label": "plate",
+          "color": "green"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "right_of",
+          "subject": "plate",
+          "target": "banana"
+        },
+        {
+          "relation": "below",
+          "subject": "banana",
+          "target": "plate"
+        },
+        {
+          "relation": "below",
+          "subject": "banana",
+          "target": "book"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, a studio photo"
+    }
+  },
+  {
+    "spec_id": "hard_014_sized_chain",
+    "bucket": "hard",
+    "family": "sized_chain",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "sofa",
+          "label": "sofa",
+          "color": "brown"
+        },
+        {
+          "id": "lamp",
+          "label": "lamp",
+          "color": "pink",
+          "min_size": 0.28
+        },
+        {
+          "id": "plant",
+          "label": "plant",
+          "min_size": 0.29
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "right_of",
+          "subject": "plant",
+          "target": "lamp"
+        },
+        {
+          "relation": "left_of",
+          "subject": "plant",
+          "target": "sofa"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a living room"
+    }
+  },
+  {
+    "spec_id": "hard_015_count_chain",
+    "bucket": "hard",
+    "family": "count_chain",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "bird",
+          "label": "bird"
+        }
+      ],
+      "counts": [
+        {
+          "label": "dog",
+          "count": 3,
+          "id_prefix": "dog"
+        }
+      ],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "dog_1",
+          "target": "dog_2"
+        },
+        {
+          "relation": "right_of",
+          "subject": "dog_3",
+          "target": "dog_2"
+        },
+        {
+          "relation": "above",
+          "subject": "dog_2",
+          "target": "dog_1"
+        },
+        {
+          "relation": "right_of",
+          "subject": "dog_2",
+          "target": "bird"
+        },
+        {
+          "relation": "above",
+          "subject": "dog_3",
+          "target": "dog_1"
+        }
+      ],
+      "locked_counts": {
+        "dog": 3
+      },
+      "open_prompt": "in a park, warm evening light"
+    }
+  },
+  {
+    "spec_id": "hard_016_multi_object",
+    "bucket": "hard",
+    "family": "multi_object",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "bird",
+          "label": "bird"
+        },
+        {
+          "id": "bicycle",
+          "label": "bicycle"
+        },
+        {
+          "id": "dog",
+          "label": "dog"
+        },
+        {
+          "id": "bench",
+          "label": "bench"
+        },
+        {
+          "id": "umbrella",
+          "label": "umbrella"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "below",
+          "subject": "umbrella",
+          "target": "bicycle"
+        },
+        {
+          "relation": "left_of",
+          "subject": "bird",
+          "target": "umbrella"
+        },
+        {
+          "relation": "right_of",
+          "subject": "bird",
+          "target": "bench"
+        },
+        {
+          "relation": "right_of",
+          "subject": "dog",
+          "target": "bench"
+        },
+        {
+          "relation": "right_of",
+          "subject": "dog",
+          "target": "bird"
+        },
+        {
+          "relation": "right_of",
+          "subject": "bicycle",
+          "target": "bird"
+        },
+        {
+          "relation": "non_overlapping",
+          "subject": "bicycle",
+          "target": "bench"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a park, a studio photo"
+    }
+  },
+  {
+    "spec_id": "hard_017_containment",
+    "bucket": "hard",
+    "family": "containment",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "orange",
+          "label": "orange",
+          "color": "black"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl",
+          "color": "blue"
+        },
+        {
+          "id": "cup",
+          "label": "cup"
+        },
+        {
+          "id": "banana",
+          "label": "banana"
+        },
+        {
+          "id": "book",
+          "label": "book"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "inside",
+          "subject": "orange",
+          "target": "bowl"
+        },
+        {
+          "relation": "above",
+          "subject": "banana",
+          "target": "book"
+        },
+        {
+          "relation": "left_of",
+          "subject": "cup",
+          "target": "bowl"
+        },
+        {
+          "relation": "right_of",
+          "subject": "book",
+          "target": "cup"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table"
+    }
+  },
+  {
+    "spec_id": "hard_018_colored_scene",
+    "bucket": "hard",
+    "family": "colored_scene",
+    "split": "dev",
+    "spec": {
+      "objects": [
+        {
+          "id": "vase",
+          "label": "vase",
+          "color": "green"
+        },
+        {
+          "id": "tv",
+          "label": "tv",
+          "color": "purple"
+        },
+        {
+          "id": "plant",
+          "label": "plant",
+          "color": "red"
+        },
+        {
+          "id": "sofa",
+          "label": "sofa",
+          "color": "yellow"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "sofa",
+          "target": "vase"
+        },
+        {
+          "relation": "left_of",
+          "subject": "sofa",
+          "target": "plant"
+        },
+        {
+          "relation": "right_of",
+          "subject": "tv",
+          "target": "sofa"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a living room, overcast day"
+    }
+  },
+  {
+    "spec_id": "hard_019_sized_chain",
+    "bucket": "hard",
+    "family": "sized_chain",
+    "split": "test",
+    "spec": {
+      "objects": [
+        {
+          "id": "bench",
+          "label": "bench",
+          "color": "black"
+        },
+        {
+          "id": "bicycle",
+          "label": "bicycle",
+          "min_size": 0.28
+        },
+        {
+          "id": "umbrella",
+          "label": "umbrella",
+          "min_size": 0.31
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "umbrella",
+          "target": "bench"
+        },
+        {
+          "relation": "left_of",
+          "subject": "bench",
+          "target": "bicycle"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a park"
+    }
+  },
+  {
+    "spec_id": "unsat_000_cycle",
+    "bucket": "unsat",
+    "family": "cycle",
+    "split": "dev",
+    "conflict": [
+      "right_of__plant__sofa",
+      "right_of__sofa__tv",
+      "right_of__table__plant",
+      "right_of__tv__table"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "tv",
+          "label": "tv",
+          "color": "orange"
+        },
+        {
+          "id": "sofa",
+          "label": "sofa"
+        },
+        {
+          "id": "plant",
+          "label": "plant"
+        },
+        {
+          "id": "table",
+          "label": "table"
+        },
+        {
+          "id": "lamp",
+          "label": "lamp"
+        },
+        {
+          "id": "vase",
+          "label": "vase"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "right_of",
+          "subject": "sofa",
+          "target": "tv"
+        },
+        {
+          "relation": "right_of",
+          "subject": "plant",
+          "target": "sofa"
+        },
+        {
+          "relation": "right_of",
+          "subject": "table",
+          "target": "plant"
+        },
+        {
+          "relation": "right_of",
+          "subject": "tv",
+          "target": "table"
+        },
+        {
+          "relation": "above",
+          "subject": "lamp",
+          "target": "vase"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a living room"
+    }
+  },
+  {
+    "spec_id": "unsat_001_mutual",
+    "bucket": "unsat",
+    "family": "mutual",
+    "split": "test",
+    "conflict": [
+      "left_of__chair__lamp",
+      "right_of__chair__lamp"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "chair",
+          "label": "chair"
+        },
+        {
+          "id": "lamp",
+          "label": "lamp",
+          "color": "brown"
+        },
+        {
+          "id": "book",
+          "label": "book",
+          "color": "orange"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "chair",
+          "target": "lamp"
+        },
+        {
+          "relation": "right_of",
+          "subject": "chair",
+          "target": "lamp"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom"
+    }
+  },
+  {
+    "spec_id": "unsat_002_inside_nonoverlap",
+    "bucket": "unsat",
+    "family": "inside_nonoverlap",
+    "split": "test",
+    "conflict": [
+      "inside__banana__bowl",
+      "non_overlapping__banana__bowl"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "banana",
+          "label": "banana",
+          "color": "green"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl"
+        },
+        {
+          "id": "apple",
+          "label": "apple"
+        },
+        {
+          "id": "plate",
+          "label": "plate"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "inside",
+          "subject": "banana",
+          "target": "bowl"
+        },
+        {
+          "relation": "non_overlapping",
+          "subject": "banana",
+          "target": "bowl"
+        },
+        {
+          "relation": "below",
+          "subject": "plate",
+          "target": "apple"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, a studio photo"
+    }
+  },
+  {
+    "spec_id": "unsat_003_size_overflow",
+    "bucket": "unsat",
+    "family": "size_overflow",
+    "split": "dev",
+    "conflict": [
+      "min_size__cup",
+      "min_size__plate",
+      "non_overlapping__cup__plate"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "cup",
+          "label": "cup",
+          "color": "purple",
+          "min_size": 0.68
+        },
+        {
+          "id": "plate",
+          "label": "plate",
+          "color": "black",
+          "min_size": 0.59
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "non_overlapping",
+          "subject": "cup",
+          "target": "plate"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table"
+    }
+  },
+  {
+    "spec_id": "unsat_004_chain_overflow",
+    "bucket": "unsat",
+    "family": "chain_overflow",
+    "split": "dev",
+    "conflict": [
+      "above__apple__vase",
+      "below__apple__plate",
+      "below__plate__bottle",
+      "min_size__apple",
+      "min_size__bottle",
+      "min_size__plate",
+      "min_size__vase"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "bottle",
+          "label": "bottle",
+          "min_size": 0.29
+        },
+        {
+          "id": "plate",
+          "label": "plate",
+          "color": "red",
+          "min_size": 0.29
+        },
+        {
+          "id": "apple",
+          "label": "apple",
+          "min_size": 0.29
+        },
+        {
+          "id": "vase",
+          "label": "vase",
+          "color": "blue",
+          "min_size": 0.29
+        },
+        {
+          "id": "orange",
+          "label": "orange"
+        },
+        {
+          "id": "book",
+          "label": "book"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "below",
+          "subject": "plate",
+          "target": "bottle"
+        },
+        {
+          "relation": "below",
+          "subject": "apple",
+          "target": "plate"
+        },
+        {
+          "relation": "above",
+          "subject": "apple",
+          "target": "vase"
+        },
+        {
+          "relation": "right_of",
+          "subject": "book",
+          "target": "orange"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, a studio photo"
+    }
+  },
+  {
+    "spec_id": "unsat_005_inside_too_small",
+    "bucket": "unsat",
+    "family": "inside_too_small",
+    "split": "test",
+    "conflict": [
+      "inside__dog__cat",
+      "max_size__cat",
+      "min_size__dog"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "dog",
+          "label": "dog",
+          "min_size": 0.54
+        },
+        {
+          "id": "cat",
+          "label": "cat",
+          "max_size": 0.38
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "inside",
+          "subject": "dog",
+          "target": "cat"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a park, soft morning light"
+    }
+  },
+  {
+    "spec_id": "unsat_006_cycle",
+    "bucket": "unsat",
+    "family": "cycle",
+    "split": "test",
+    "conflict": [
+      "left_of__backpack__chair",
+      "right_of__backpack__bed",
+      "right_of__bed__chair"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "backpack",
+          "label": "backpack",
+          "color": "black"
+        },
+        {
+          "id": "chair",
+          "label": "chair"
+        },
+        {
+          "id": "bed",
+          "label": "bed"
+        },
+        {
+          "id": "lamp",
+          "label": "lamp"
+        },
+        {
+          "id": "plant",
+          "label": "plant",
+          "color": "yellow"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "backpack",
+          "target": "chair"
+        },
+        {
+          "relation": "right_of",
+          "subject": "bed",
+          "target": "chair"
+        },
+        {
+          "relation": "right_of",
+          "subject": "backpack",
+          "target": "bed"
+        },
+        {
+          "relation": "right_of",
+          "subject": "plant",
+          "target": "lamp"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom"
+    }
+  },
+  {
+    "spec_id": "unsat_007_mutual",
+    "bucket": "unsat",
+    "family": "mutual",
+    "split": "dev",
+    "conflict": [
+      "above__vase__bottle",
+      "below__vase__bottle"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "vase",
+          "label": "vase"
+        },
+        {
+          "id": "bottle",
+          "label": "bottle"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "vase",
+          "target": "bottle"
+        },
+        {
+          "relation": "below",
+          "subject": "vase",
+          "target": "bottle"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table"
+    }
+  },
+  {
+    "spec_id": "unsat_008_inside_nonoverlap",
+    "bucket": "unsat",
+    "family": "inside_nonoverlap",
+    "split": "dev",
+    "conflict": [
+      "inside__banana__bowl",
+      "non_overlapping__banana__bowl"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "banana",
+          "label": "banana"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl"
+        },
+        {
+          "id": "book",
+          "label": "book",
+          "color": "brown"
+        },
+        {
+          "id": "cup",
+          "label": "cup"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "inside",
+          "subject": "banana",
+          "target": "bowl"
+        },
+        {
+          "relation": "non_overlapping",
+          "subject": "banana",
+          "target": "bowl"
+        },
+        {
+          "relation": "left_of",
+          "subject": "book",
+          "target": "cup"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "on a wooden table, soft morning light"
+    }
+  },
+  {
+    "spec_id": "unsat_009_size_overflow",
+    "bucket": "unsat",
+    "family": "size_overflow",
+    "split": "test",
+    "conflict": [
+      "min_size__chair",
+      "min_size__table",
+      "non_overlapping__table__chair"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "table",
+          "label": "table",
+          "color": "orange",
+          "min_size": 0.57
+        },
+        {
+          "id": "chair",
+          "label": "chair",
+          "color": "purple",
+          "min_size": 0.63
+        },
+        {
+          "id": "tv",
+          "label": "tv"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "non_overlapping",
+          "subject": "table",
+          "target": "chair"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a living room, a studio photo"
+    }
+  },
+  {
+    "spec_id": "unsat_010_chain_overflow",
+    "bucket": "unsat",
+    "family": "chain_overflow",
+    "split": "test",
+    "conflict": [
+      "left_of__bench__cat",
+      "left_of__cat__bicycle",
+      "min_size__bench",
+      "min_size__bicycle",
+      "min_size__cat",
+      "min_size__dog",
+      "right_of__dog__bicycle"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "bench",
+          "label": "bench",
+          "color": "black",
+          "min_size": 0.31
+        },
+        {
+          "id": "cat",
+          "label": "cat",
+          "min_size": 0.31
+        },
+        {
+          "id": "bicycle",
+          "label": "bicycle",
+          "min_size": 0.31
+        },
+        {
+          "id": "dog",
+          "label": "dog",
+          "min_size": 0.31
+        },
+        {
+          "id": "bird",
+          "label": "bird"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "bench",
+          "target": "cat"
+        },
+        {
+          "relation": "left_of",
+          "subject": "cat",
+          "target": "bicycle"
+        },
+        {
+          "relation": "right_of",
+          "subject": "dog",
+          "target": "bicycle"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a park, a studio photo"
+    }
+  },
+  {
+    "spec_id": "unsat_011_inside_too_small",
+    "bucket": "unsat",
+    "family": "inside_too_small",
+    "split": "dev",
+    "conflict": [
+      "inside__lamp__chair",
+      "max_size__chair",
+      "min_size__lamp"
+    ],
+    "spec": {
+      "objects": [
+        {
+          "id": "lamp",
+          "label": "lamp",
+          "color": "black",
+          "min_size": 0.48
+        },
+        {
+          "id": "chair",
+          "label": "chair",
+          "color": "purple",
+          "max_size": 0.32
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "inside",
+          "subject": "lamp",
+          "target": "chair"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom, a studio photo"
+    }
+  }
+]
