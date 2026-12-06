@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from contextlib import contextmanager
-from typing import Any, Iterable, Iterator, Optional, Sequence
+from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -80,16 +80,34 @@ def property_kind(key: str) -> str:
     return "other"
 
 
+class StopDenoising(Exception):
+    """Raised from an ``on_capture`` hook to end a pipeline call early.
+
+    :func:`generator.generate` catches it and returns ``(None, elapsed_ms)``.
+    """
+
+
 class X0Capture:
     """Records x0-hat at chosen scheduler calls by wrapping ``scheduler.step``.
 
     Use :meth:`attach` around one pipeline call. Each pipeline call must be
     attached separately; the capture resets on attach. Captured tensors are
     detached float32 copies (the caller decides when to decode them).
+
+    ``on_capture(index, x0_hat)``, when given, runs right after a probed
+    step's estimate is stored and before the real scheduler step. It may
+    raise :class:`StopDenoising` to abort the image (early pruning). Its own
+    cost lands inside the pipeline call's timing window, so the caller must
+    measure it and subtract it from generation time.
     """
 
-    def __init__(self, steps: Iterable[int]) -> None:
+    def __init__(
+        self,
+        steps: Iterable[int],
+        on_capture: Optional[Callable[[int, Any], None]] = None,
+    ) -> None:
         self.steps = set(steps)
+        self.on_capture = on_capture
         self.captured: dict[int, Any] = {}
         self.timesteps: dict[int, int] = {}
         self.calls = 0
@@ -124,6 +142,8 @@ class X0Capture:
                 eps = model_output.detach().float() if hasattr(model_output, "detach") else model_output
                 self.captured[index] = x0_from_eps(x_t, eps, alpha)
                 self.timesteps[index] = t
+                if self.on_capture is not None:
+                    self.on_capture(index, self.captured[index])
             return original(model_output, timestep, sample, *args, **kwargs)
 
         scheduler.step = wrapped
@@ -243,6 +263,7 @@ __all__ = [
     "Agreement",
     "DEFAULT_FRACTIONS",
     "ProbeRow",
+    "StopDenoising",
     "X0Capture",
     "decode_x0",
     "probe_steps",

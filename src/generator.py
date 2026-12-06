@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict
 
 from dsl import ImageSpec, ObjectSpec
 from metrics import elapsed_ms
-from probe import X0Capture
+from probe import StopDenoising, X0Capture
 from solver import SolverResult
 
 DEFAULT_GLIGEN_MODEL = "masterful/gligen-1-4-generation-text-box"
@@ -29,6 +29,8 @@ DEFAULT_NEGATIVE_PROMPT = (
     "watermark, text, logo, stock photo, blurry, deformed, ugly"
 )
 DEFAULT_GLIGEN_BETA = 0.35
+# Plain SD1.x for the prompt-only baselines. GLIGEN's checkpoint is SD1.4-based.
+DEFAULT_SD_MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 
 _PIPELINES: dict[tuple[str, str], Any] = {}
 
@@ -159,6 +161,69 @@ def load_gligen_pipeline(
     return pipe
 
 
+def _sd_cls():
+    from diffusers import StableDiffusionPipeline
+
+    return StableDiffusionPipeline
+
+
+def load_sd_pipeline(device: str = "cuda", model_id: str = DEFAULT_SD_MODEL):
+    """Load plain Stable Diffusion for prompt-only baselines. Cached per device."""
+    torch = _torch()
+    key = (model_id, device)
+    cached = _PIPELINES.get(key)
+    if cached is not None:
+        return cached
+    dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
+    pipe = _sd_cls().from_pretrained(
+        model_id,
+        torch_dtype=dtype,
+        safety_checker=None,
+        feature_extractor=None,
+        requires_safety_checker=False,
+    ).to(device)
+    _PIPELINES[key] = pipe
+    return pipe
+
+
+def generate_prompt_only(
+    prompt: str,
+    *,
+    device: str = "cuda",
+    seed: int = 0,
+    num_inference_steps: int = 30,
+    negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
+    pipe: Any = None,
+    model_id: str = DEFAULT_SD_MODEL,
+    probe: Optional[X0Capture] = None,
+) -> tuple[Optional[Image.Image], float]:
+    """Sample one image from text alone, with no layout. Timed like :func:`generate`."""
+    torch = _torch()
+    pipeline = pipe if pipe is not None else load_sd_pipeline(device, model_id)
+    gen_device = "cuda" if str(device).startswith("cuda") else "cpu"
+    generator = torch.Generator(device=gen_device).manual_seed(seed)
+    kwargs: dict[str, Any] = {
+        "prompt": prompt,
+        "negative_prompt": negative_prompt,
+        "num_inference_steps": num_inference_steps,
+        "generator": generator,
+        "height": 512,
+        "width": 512,
+        "output_type": "pil",
+    }
+
+    def _run() -> Optional[Image.Image]:
+        if probe is None:
+            return pipeline(**kwargs).images[0]
+        try:
+            with probe.attach(pipeline.scheduler):
+                return pipeline(**kwargs).images[0]
+        except StopDenoising:
+            return None
+
+    return elapsed_ms(device, _run)
+
+
 def _generation_kwargs(
     conditioning: GligenConditioning,
     *,
@@ -207,7 +272,7 @@ def generate(
     callback_on_step_end_tensor_inputs: Optional[list[str]] = None,
     model_id: str = DEFAULT_GLIGEN_MODEL,
     probe: Optional[X0Capture] = None,
-) -> tuple[Image.Image, float]:
+) -> tuple[Optional[Image.Image], float]:
     """Sample one image. Returns the PIL image and generation time in milliseconds.
 
     Timing wraps the denoising call. Pipeline loading is not included. On CUDA
@@ -215,7 +280,10 @@ def generate(
     ``time.perf_counter``. When ``probe`` is given, x0-hat tensors are kept on
     ``probe.captured`` and decoding them is left to the caller, so decode and
     detector cost are measured separately from ``gen_time_ms``. The capture
-    itself adds only a few elementwise tensor ops per probed step.
+    itself adds only a few elementwise tensor ops per probed step. If the
+    probe's ``on_capture`` hook raises :class:`StopDenoising`, the image is
+    abandoned and ``(None, elapsed)`` is returned; ``elapsed`` still includes
+    the hook's own work, which the caller must subtract.
     """
     conditioning = build_gligen_conditioning(spec, result)
     torch = _torch()
@@ -232,11 +300,14 @@ def generate(
         callback_on_step_end_tensor_inputs=callback_on_step_end_tensor_inputs,
     )
 
-    def _run() -> Image.Image:
+    def _run() -> Optional[Image.Image]:
         if probe is None:
             return pipeline(**kwargs).images[0]
-        with probe.attach(pipeline.scheduler):
-            return pipeline(**kwargs).images[0]
+        try:
+            with probe.attach(pipeline.scheduler):
+                return pipeline(**kwargs).images[0]
+        except StopDenoising:
+            return None
 
     return elapsed_ms(device, _run)
 
@@ -245,10 +316,13 @@ __all__ = [
     "DEFAULT_GLIGEN_BETA",
     "DEFAULT_GLIGEN_MODEL",
     "DEFAULT_NEGATIVE_PROMPT",
+    "DEFAULT_SD_MODEL",
     "GligenConditioning",
     "build_gligen_conditioning",
     "generate",
+    "generate_prompt_only",
     "global_prompt",
     "load_gligen_pipeline",
+    "load_sd_pipeline",
     "object_phrase",
 ]
