@@ -6,11 +6,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from dsl import ImageSpec, ObjectSpec, SpatialConstraint
+from dsl import CountConstraint, ImageSpec, ObjectSpec, SpatialConstraint
 from scripts import run_sweep
-from solver import SolverResult, solve
+from solver import Box, SolverResult, solve
+from verifier import Detection
 from sweep import (
     SweepRow,
+    iou,
+    layout_adherence,
     layout_stats,
     run_sweep as run_loop,
     scale_layout,
@@ -139,7 +142,7 @@ def test_scaling_rejects_bad_input():
 def _fakes(fail_on=None):
     calls = []
 
-    def generate_fn(spec, layout, *, beta, seed):
+    def generate_fn(spec, layout, *, beta, seed, prompt_style="objects"):
         calls.append((beta, seed, round(layout_stats(layout)[0], 4)))
         if fail_on == (beta, seed):
             raise RuntimeError("boom")
@@ -150,6 +153,7 @@ def _fakes(fail_on=None):
             accepted=image.endswith("-0"),
             per_constraint={"presence__cup": True, "left_of__cup__book": image.endswith("-0")},
             verify_time_ms=300.0,
+            detections=[],
         )
 
     return calls, generate_fn, verify_fn
@@ -202,7 +206,7 @@ def test_loop_reports_a_failing_cell_and_keeps_going():
         on_error=lambda label, exc: errors.append((label, str(exc))),
     )
     assert [r.seed for r in rows] == [0, 2] == [r.seed for r in seen]
-    assert errors == [("ok beta=1.0 scale=1.0 seed=1", "boom")]
+    assert errors == [("ok style=objects beta=1.0 scale=1.0 seed=1", "boom")]
 
     _, generate_fn, verify_fn = _fakes(fail_on=(1.0, 1))
     with pytest.raises(RuntimeError):
@@ -216,11 +220,12 @@ def test_loop_reports_a_failing_cell_and_keeps_going():
 # --- summary ---------------------------------------------------------------------
 
 
-def _row(scale, beta, seed, accepted, per_constraint=None) -> SweepRow:
+def _row(scale, beta, seed, accepted, per_constraint=None, **extra) -> SweepRow:
     return SweepRow(
         spec_id="s", beta=beta, scale=scale, effective_scale=scale, seed=seed, device_name="cpu",
         z3_time_ms=1, gen_time_ms=2000, verify_time_ms=300, accepted=accepted,
         per_constraint=per_constraint or {"presence__a": True}, box_area=0.1 * scale, mean_box_side=0.14,
+        **extra,
     )
 
 
@@ -300,11 +305,150 @@ def test_contact_sheet_is_written(tmp_path):
     spec = _pair_spec()
     layout = solve(spec, seed=0)
     items = [
-        (_row(scale, beta, seed, seed == 0), Image.new("RGB", (64, 64), "gray"), layout)
+        (_row(scale, beta, seed, seed == 0, prompt_style=style, extra_detections=seed),
+         Image.new("RGB", (64, 64), "gray"), layout)
+        for style in ("objects", "natural")
         for scale, beta in [(1.0, 0.35), (1.5, 1.0)]
         for seed in (0, 1)
     ]
     paths = run_sweep.write_sheets(tmp_path, items)
     assert [p.name for p in paths] == ["sheet_s.png"]
     assert paths[0].read_bytes().startswith(b"\x89PNG")
-    assert run_sweep.image_name(items[0][0]) == "s__scale1__beta0.35__seed0.jpg"
+    assert run_sweep.image_name(items[0][0]) == "s__objects__scale1__beta0.35__seed0.jpg"
+
+
+# --- layout adherence ------------------------------------------------------------
+
+
+def _det(label, box, score=0.9):
+    return Detection(label=label, score=score, box=list(box))
+
+
+def _two_box_layout():
+    return solve(_pair_spec(), seed=0)
+
+
+def test_iou_basics():
+    assert iou((0, 0, 1, 1), (0, 0, 1, 1)) == 1.0
+    assert iou((0, 0, 0.5, 0.5), (0.5, 0.5, 1, 1)) == 0.0
+    assert iou((0, 0, 0.5, 1), (0.25, 0, 0.75, 1)) == pytest.approx(1 / 3)
+
+
+def test_perfect_and_shifted_detections():
+    spec, layout = _pair_spec(), _two_box_layout()
+    cup, book = layout.boxes["cup"], layout.boxes["book"]
+    exact = layout_adherence(spec, layout, [_det("cup", (cup.x1, cup.y1, cup.x2, cup.y2)),
+                                            _det("book", (book.x1, book.y1, book.x2, book.y2))])
+    assert exact.mean_iou == pytest.approx(1.0) and exact.followed == 2 and exact.extra == 0
+    shifted = layout_adherence(
+        spec, layout,
+        [_det("cup", (cup.x1 + 0.9 * cup.width, cup.y1, cup.x2 + 0.9 * cup.width, cup.y2)),
+         _det("book", (book.x1, book.y1, book.x2, book.y2))],
+    )
+    assert shifted.followed == 1 and 0 < shifted.object_iou["cup"] < 0.3 and shifted.extra == 0
+
+
+def test_missing_and_unrelated_detections():
+    spec, layout = _pair_spec(), _two_box_layout()
+    nothing = layout_adherence(spec, layout, [])
+    assert (nothing.mean_iou, nothing.followed, nothing.extra, nothing.n_detections) == (0.0, 0, 0, 0)
+    other = layout_adherence(spec, layout, [_det("dog", (0, 0, 1, 1))])  # label not in the spec
+    assert other.n_detections == 0 and other.extra == 0
+
+
+def test_extra_instances_are_the_detections_no_planned_box_claims():
+    spec = ImageSpec(
+        counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],
+        locked_counts={"apple": 3},
+    )
+    layout = SolverResult(
+        sat=True,
+        boxes={
+            f"apple_{i}": Box(id=f"apple_{i}", label="apple", x1=0.1 + 0.3 * (i - 1), y1=0.1,
+                              x2=0.3 + 0.3 * (i - 1), y2=0.3)
+            for i in (1, 2, 3)
+        },
+        solve_time_ms=1.0,
+    )
+    planned = [(b.x1, b.y1, b.x2, b.y2) for b in layout.boxes.values()]
+    dets = [_det("Apple", box) for box in planned] + [_det("apple", (0.2, 0.6, 0.4, 0.8)), _det("apple", (0.6, 0.7, 0.9, 0.95))]
+    result = layout_adherence(spec, layout, dets)
+    assert result.followed == 3 and result.n_detections == 5 and result.extra == 2  # label case is ignored
+    # one detection straddling two boxes matches only the better one
+    straddle = layout_adherence(spec, layout, [_det("apple", (0.1, 0.1, 0.6, 0.3))])
+    assert straddle.followed + sum(v > 0 for v in straddle.object_iou.values()) >= 1
+    assert sum(v > 0 for v in straddle.object_iou.values()) == 1 and straddle.extra == 0
+
+
+def test_loop_records_styles_prompts_and_adherence():
+    spec = _pair_spec()
+    layout_boxes = {}
+
+    def generate_fn(spec_, layout, *, beta, seed, prompt_style):
+        layout_boxes.update(layout.boxes)
+        return f"img-{prompt_style}-{seed}", 1000.0
+
+    def verify_fn(image, spec_):
+        cup, book = layout_boxes["cup"], layout_boxes["book"]
+        dets = [_det("cup", (cup.x1, cup.y1, cup.x2, cup.y2))]
+        if "scene" in image:  # the "scene" style also adds a stray book
+            dets.append(_det("book", (0.0, 0.0, 0.05, 0.05)))
+        else:
+            dets.append(_det("book", (book.x1, book.y1, book.x2, book.y2)))
+        return SimpleNamespace(accepted=True, per_constraint={"presence__cup": True},
+                               verify_time_ms=1.0, detections=dets)
+
+    rows = run_loop(
+        [("ok", spec)], betas=[1.0], scales=[1.0], seeds=[0, 1],
+        solve_fn=lambda s: solve(s, seed=0), generate_fn=generate_fn, verify_fn=verify_fn,
+        device_name="cpu", styles=["objects", "scene", "natural"],
+        prompt_fn=lambda s, style: f"caption[{style}]",
+    )
+    assert len(rows) == 6
+    by = {(r.prompt_style, r.seed): r for r in rows}
+    assert by[("objects", 0)].prompt == "caption[objects]" and by[("scene", 0)].prompt == "caption[scene]"
+    assert by[("objects", 0)].layout_iou == pytest.approx(1.0) and by[("objects", 0)].objects_followed == 2
+    stray = by[("scene", 0)]
+    assert stray.objects_followed == 1 and stray.extra_detections == 1 and stray.n_objects == 2
+
+
+def test_loop_rejects_unknown_style():
+    with pytest.raises(ValueError):
+        run_loop([("ok", _pair_spec())], betas=[1.0], scales=[1.0], seeds=[0],
+                 solve_fn=_solve, generate_fn=None, verify_fn=None, device_name="cpu", styles=["poetic"])
+
+
+def test_summary_splits_cells_by_style_in_a_fixed_order():
+    rows = [
+        _row(1.0, 0.35, 0, False, prompt_style="natural", n_objects=2, objects_followed=2, layout_iou=0.6, extra_detections=0),
+        _row(1.0, 0.35, 0, False, prompt_style="scene", n_objects=2, objects_followed=1, layout_iou=0.3, extra_detections=2),
+        _row(1.0, 0.35, 0, False, prompt_style="objects", n_objects=2, objects_followed=0, layout_iou=0.0, extra_detections=4),
+        _row(1.0, 0.35, 1, True, prompt_style="objects", n_objects=2, objects_followed=2, layout_iou=0.8, extra_detections=0),
+    ]
+    cells = summarize_sweep(rows)
+    assert [c.prompt_style for c in cells] == ["objects", "scene", "natural"]
+    objects, scene, natural = cells
+    assert objects.n == 2 and objects.follow_rate == pytest.approx(0.5)
+    assert objects.mean_iou == pytest.approx(0.4) and objects.mean_extra == pytest.approx(2.0)
+    assert scene.follow_rate == pytest.approx(0.5) and natural.follow_rate == 1.0
+
+
+def test_old_rows_without_new_fields_still_load():
+    legacy = _row(1.0, 0.35, 0, True).model_dump()
+    for key in ("prompt_style", "prompt", "layout_iou", "objects_followed", "n_objects", "extra_detections", "n_detections"):
+        legacy.pop(key)
+    row = SweepRow.model_validate(legacy)
+    assert row.prompt_style == "objects" and row.n_objects == 0
+    assert summarize_sweep([row])[0].follow_rate is None
+
+
+def test_style_argument_parsing_and_table_columns():
+    assert run_sweep.parse_styles("objects, natural") == ("objects", "natural")
+    for bad in ("", "poetic", "objects,poetic"):
+        with pytest.raises(Exception):
+            run_sweep.parse_styles(bad)
+    assert run_sweep.parse_args(["--out", "o"]).prompt_styles == ("objects",)
+    cells = summarize_sweep([_row(1.0, 0.35, 0, True, prompt_style="scene", n_objects=2, objects_followed=1, layout_iou=0.5)])
+    table = run_sweep.summary_markdown(cells)
+    assert "| prompt | scale | beta | n | accepted (95% CI)" in table and "IoU | followed | extras/img" in table
+    assert "| scene | 1 | 0.35 | 1 |" in table and "50%" in table

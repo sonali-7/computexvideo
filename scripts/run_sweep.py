@@ -11,6 +11,17 @@ Usage (GPU):
 Re-summarize on a laptop (no GPU):
     python -m scripts.run_sweep --out runs/sweep --summarize runs/sweep/sweep.jsonl
 
+``--prompt-styles`` varies the global caption GLIGEN reads next to the boxes:
+``objects`` (open prompt + one phrase per object, the current default),
+``scene`` (open prompt only, so the boxes are the only source of objects) and
+``natural`` (a plain sentence with count words, no relations).
+
+Besides the spec verdict, every image gets layout-adherence numbers: the mean
+IoU between each planned box and the detection matched to it, the share of
+boxes followed (IoU >= 0.3), and "extras" (same-label detections that matched no
+planned box, i.e. objects GLIGEN added elsewhere). These separate "ignored the
+layout" from "followed it but added more".
+
 ``beta`` is ``gligen_scheduled_sampling_beta``: grounding is on for the first
 ``int(beta * steps)`` steps. ``scale`` asks Z3 to re-solve with every object's
 shortest side at least ``scale`` x its baseline size, relations intact; if that
@@ -33,6 +44,7 @@ if _SRC.is_dir() and str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from dsl import ImageSpec
+from baselines import PROMPT_STYLES
 from sweep import (
     DEFAULT_BETAS,
     DEFAULT_SCALES,
@@ -67,6 +79,14 @@ def parse_scales(text: str) -> tuple[float, ...]:
     return values
 
 
+def parse_styles(text: str) -> tuple[str, ...]:
+    names = tuple(part.strip() for part in text.split(",") if part.strip())
+    unknown = [name for name in names if name not in PROMPT_STYLES]
+    if unknown or not names:
+        raise argparse.ArgumentTypeError(f"styles must be from {', '.join(PROMPT_STYLES)}; got {text!r}")
+    return names
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="GLIGEN beta / box-scale sweep")
     parser.add_argument("--out", required=True, help="Directory for sweep.jsonl, summary, images")
@@ -76,6 +96,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--num-steps", type=int, default=30)
     parser.add_argument("--betas", type=parse_betas, default=DEFAULT_BETAS)
     parser.add_argument("--scales", type=parse_scales, default=DEFAULT_SCALES)
+    parser.add_argument(
+        "--prompt-styles", type=parse_styles, default=("objects",),
+        help=f"comma-separated subset of {', '.join(PROMPT_STYLES)}",
+    )
     parser.add_argument("--specs", default=None, help="JSON {spec_id, spec} entries; default: smoke specs")
     parser.add_argument("--save-images", action="store_true", help="Write per-image JPEGs and a sheet per spec")
     parser.add_argument("--summarize", default=None, metavar="JSONL", help="Re-summarize an existing sweep.jsonl")
@@ -114,32 +138,41 @@ def summary_markdown(cells: list[CellSummary]) -> str:
     if not cells:
         return "# Sweep summary\n\nNo images.\n"
     kinds = sorted({kind for cell in cells for kind in cell.kinds})
-    header = ["scale", "beta", "n", "accepted (95% CI)", "box area", "eff. scale", "gen s", *kinds]
+    header = [
+        "prompt", "scale", "beta", "n", "accepted (95% CI)", "box area", "eff. scale",
+        "IoU", "followed", "extras/img", "gen s", *kinds,
+    ]
+    first = cells[0]
     lines = [
         "# Sweep summary",
         "",
-        f"Baseline cell: scale={cells[0].scale}, beta={cells[0].beta}. "
+        f"Baseline cell: prompt={first.prompt_style}, scale={first.scale}, beta={first.beta}. "
         "Seeds are shared across cells. Rates are pooled over specs and seeds; "
         "intervals are 95% Wilson and wide at this n.",
         "",
+        "IoU = mean overlap between each planned box and its matched detection; followed = share of "
+        "planned boxes with IoU >= 0.3; extras/img = same-label detections matching no planned box.",
+        "",
         "| " + " | ".join(header) + " |",
-        "|" + "|".join(["---"] * 2 + ["---:"] * (len(header) - 2)) + "|",
+        "|" + "|".join(["---"] * 3 + ["---:"] * (len(header) - 3)) + "|",
     ]
     for cell in cells:
         ci = f"{_pct(cell.accept_rate)} ({_pct(cell.accept_lo)}-{_pct(cell.accept_hi)})"
-        per_kind = [
-            _pct(cell.kinds[k].rate) if k in cell.kinds else "-" for k in kinds
-        ]
+        per_kind = [_pct(cell.kinds[k].rate) if k in cell.kinds else "-" for k in kinds]
         lines.append(
             "| "
             + " | ".join(
                 [
+                    cell.prompt_style,
                     f"{cell.scale:g}",
                     f"{cell.beta:g}",
                     str(cell.n),
                     ci,
                     _pct(cell.mean_box_area),
                     f"{cell.mean_effective_scale:.2f}",
+                    f"{cell.mean_iou:.2f}",
+                    _pct(cell.follow_rate),
+                    f"{cell.mean_extra:.1f}",
                     f"{cell.mean_gen_ms / 1000:.1f}",
                     *per_kind,
                 ]
@@ -168,11 +201,11 @@ def write_summary(out: Path, rows: list[SweepRow]) -> list[CellSummary]:
 
 
 def image_name(row: SweepRow) -> str:
-    return f"{row.spec_id}__scale{row.scale:g}__beta{row.beta:g}__seed{row.seed}.jpg"
+    return f"{row.spec_id}__{row.prompt_style}__scale{row.scale:g}__beta{row.beta:g}__seed{row.seed}.jpg"
 
 
 def write_sheets(out: Path, items: list[tuple[SweepRow, Any, Any]]) -> list[Path]:
-    """One PNG per spec: rows are (scale, beta) cells, columns are seeds, boxes overlaid."""
+    """One PNG per spec: rows are (prompt, scale, beta) cells, columns are seeds, boxes overlaid."""
     import matplotlib
 
     matplotlib.use("Agg", force=True)
@@ -184,7 +217,7 @@ def write_sheets(out: Path, items: list[tuple[SweepRow, Any, Any]]) -> list[Path
         by_spec.setdefault(item[0].spec_id, []).append(item)
     paths: list[Path] = []
     for spec_id, group in by_spec.items():
-        cells = sorted({(row.scale, row.beta) for row, _, _ in group})
+        cells = sorted({(PROMPT_STYLES.index(row.prompt_style), row.scale, row.beta) for row, _, _ in group})
         seeds = sorted({row.seed for row, _, _ in group})
         fig, axes = plt.subplots(
             len(cells), len(seeds), figsize=(2.3 * len(seeds) + 1.6, 2.3 * len(cells)), squeeze=False
@@ -192,7 +225,7 @@ def write_sheets(out: Path, items: list[tuple[SweepRow, Any, Any]]) -> list[Path
         for ax in axes.flat:
             ax.axis("off")
         for row, image, layout in group:
-            ax = axes[cells.index((row.scale, row.beta))][seeds.index(row.seed)]
+            ax = axes[cells.index((PROMPT_STYLES.index(row.prompt_style), row.scale, row.beta))][seeds.index(row.seed)]
             ax.imshow(image)
             for box in layout.boxes.values():
                 ax.add_patch(
@@ -203,10 +236,10 @@ def write_sheets(out: Path, items: list[tuple[SweepRow, Any, Any]]) -> list[Path
                         fill=False, edgecolor="white", linewidth=1.5,
                     )
                 )
-            ax.set_title(("PASS" if row.accepted else "fail") + f" s{row.seed}", fontsize=7,
+            ax.set_title(("PASS" if row.accepted else "fail") + f" s{row.seed} extras={row.extra_detections}", fontsize=7,
                          color="green" if row.accepted else "crimson")
-        for i, (scale, beta) in enumerate(cells):
-            axes[i][0].text(-0.05, 0.5, f"scale {scale:g}\nbeta {beta:g}", transform=axes[i][0].transAxes,
+        for i, (order, scale, beta) in enumerate(cells):
+            axes[i][0].text(-0.05, 0.5, f"{PROMPT_STYLES[order]}\nscale {scale:g}\nbeta {beta:g}", transform=axes[i][0].transAxes,
                             ha="right", va="center", fontsize=8)
         fig.suptitle(f"{spec_id}  (white boxes = layout given to GLIGEN)", fontsize=10)
         fig.tight_layout()
@@ -231,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"summarized {len(rows)} images into {out.resolve()}")
         return 0
 
-    from generator import generate, load_gligen_pipeline
+    from generator import generate, load_gligen_pipeline, prompt_for
     from metrics import resolve_device_name
     from scripts.run_e2e import SMOKE_CASES, _cuda_unavailable_message, _warmup
     from solver import solve
@@ -266,8 +299,9 @@ def main(argv: list[str] | None = None) -> int:
         with jsonl.open("a", encoding="utf-8") as handle:
             handle.write(row.model_dump_json() + "\n")
         print(
-            f"{row.spec_id} scale={row.scale:g}(eff {row.effective_scale:.2f}) beta={row.beta:g} "
-            f"seed={row.seed}: accepted={row.accepted} gen={row.gen_time_ms / 1000:.1f}s"
+            f"{row.spec_id} {row.prompt_style} scale={row.scale:g}(eff {row.effective_scale:.2f}) "
+            f"beta={row.beta:g} seed={row.seed}: accepted={row.accepted} iou={row.layout_iou:.2f} "
+            f"extras={row.extra_detections} gen={row.gen_time_ms / 1000:.1f}s"
         )
 
     def on_image(row: SweepRow, image: Any, layout: Any) -> None:
@@ -286,7 +320,9 @@ def main(argv: list[str] | None = None) -> int:
         scales=args.scales,
         seeds=seeds,
         solve_fn=lambda spec: solve(spec, seed=args.seed),
-        generate_fn=lambda spec, layout, *, beta, seed: generate(
+        styles=args.prompt_styles,
+        prompt_fn=prompt_for,
+        generate_fn=lambda spec, layout, *, beta, seed, prompt_style: generate(
             spec,
             layout,
             device=args.device,
@@ -294,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
             num_inference_steps=args.num_steps,
             gligen_scheduled_sampling_beta=beta,
             pipe=gligen,
+            prompt_style=prompt_style,
         ),
         verify_fn=verifier.verify,
         device_name=device_name,

@@ -19,6 +19,7 @@ from typing import Any, Optional
 from PIL import Image
 from pydantic import BaseModel, ConfigDict
 
+from baselines import PROMPT_STYLES, spec_to_prompt
 from dsl import ImageSpec, ObjectSpec
 from metrics import elapsed_ms
 from probe import StopDenoising, X0Capture
@@ -76,24 +77,45 @@ def object_phrase(obj: ObjectSpec) -> str:
     return f"{color} {label}"
 
 
-def global_prompt(spec: ImageSpec, objects: list[ObjectSpec]) -> str:
-    """Combine the open prompt with one phrase per locked object."""
-    body = ", ".join(object_phrase(obj) for obj in objects)
+def global_prompt(spec: ImageSpec, objects: list[ObjectSpec], style: str = "objects") -> str:
+    """The caption GLIGEN reads alongside the boxes.
+
+    ``objects`` (default): the open prompt plus one phrase per locked object, as
+    ``"on a table, with apple, apple, apple"``. ``scene``: the open prompt alone,
+    so the boxes are the only source of objects. ``natural``: a plain sentence
+    with count words and colors but no relations, ``"a photo of three apples, on
+    a table"``. Only this caption changes; the per-box phrases never do.
+    """
+    if style not in PROMPT_STYLES:
+        raise ValueError(f"prompt style must be one of {PROMPT_STYLES}, got {style!r}")
     open_prompt = (spec.open_prompt or "").strip()
+    if style == "scene":
+        return open_prompt.rstrip(".") or "a scene"
+    if style == "natural":
+        return spec_to_prompt(spec, relations=False)
+    body = ", ".join(object_phrase(obj) for obj in objects)
     if open_prompt and body:
         return f"{open_prompt.rstrip('.')}, with {body}"
     return open_prompt or body or "a scene"
 
 
+def prompt_for(spec: ImageSpec, style: str = "objects") -> str:
+    """Caption for ``spec`` in ``style``; pure CPU, handy for logging."""
+    return global_prompt(spec, spec.materialized_objects(), style)
+
+
 def build_gligen_conditioning(
     spec: ImageSpec,
     result: SolverResult,
+    prompt_style: str = "objects",
 ) -> GligenConditioning:
     """Map a satisfiable solve onto GLIGEN's prompt, phrases, and boxes.
 
     Boxes are ``[x1, y1, x2, y2]`` in ``[0, 1]``, image coordinates, in the
     same order as ``gligen_phrases``.
     """
+    if prompt_style not in PROMPT_STYLES:
+        raise ValueError(f"prompt style must be one of {PROMPT_STYLES}, got {prompt_style!r}")
     if not isinstance(spec, ImageSpec):
         spec = ImageSpec.model_validate(spec)
     if not result.sat or result.boxes is None:
@@ -110,7 +132,7 @@ def build_gligen_conditioning(
             [float(layout.x1), float(layout.y1), float(layout.x2), float(layout.y2)]
         )
     return GligenConditioning(
-        prompt=global_prompt(spec, objects),
+        prompt=global_prompt(spec, objects, prompt_style),
         gligen_phrases=phrases,
         gligen_boxes=boxes,
     )
@@ -272,6 +294,7 @@ def generate(
     callback_on_step_end_tensor_inputs: Optional[list[str]] = None,
     model_id: str = DEFAULT_GLIGEN_MODEL,
     probe: Optional[X0Capture] = None,
+    prompt_style: str = "objects",
 ) -> tuple[Optional[Image.Image], float]:
     """Sample one image. Returns the PIL image and generation time in milliseconds.
 
@@ -285,7 +308,7 @@ def generate(
     abandoned and ``(None, elapsed)`` is returned; ``elapsed`` still includes
     the hook's own work, which the caller must subtract.
     """
-    conditioning = build_gligen_conditioning(spec, result)
+    conditioning = build_gligen_conditioning(spec, result, prompt_style)
     torch = _torch()
     pipeline = pipe if pipe is not None else load_gligen_pipeline(device, model_id)
     gen_device = "cuda" if str(device).startswith("cuda") else "cpu"
@@ -322,6 +345,7 @@ __all__ = [
     "generate",
     "generate_prompt_only",
     "global_prompt",
+    "prompt_for",
     "load_gligen_pipeline",
     "load_sd_pipeline",
     "object_phrase",

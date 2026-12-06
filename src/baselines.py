@@ -89,12 +89,16 @@ def _phrase(obj: ObjectSpec) -> str:
     return f"{color} {label}"
 
 
+# How the global GLIGEN caption is written (see ``generator.global_prompt``).
+PROMPT_STYLES: tuple[str, ...] = ("objects", "scene", "natural")
+
+
 def _article(phrase: str) -> str:
     """"an" before a vowel letter, else "a". Good enough for object nouns and colors."""
     return "an" if phrase[:1].lower() in "aeiou" else "a"
 
 
-def spec_to_prompt(spec: ImageSpec) -> str:
+def spec_to_prompt(spec: ImageSpec, *, relations: bool = True) -> str:
     """Render a spec as the sentence a user would type with no layout tool.
 
     Counts become number words, repeated instances get ordinals so relations
@@ -122,7 +126,7 @@ def spec_to_prompt(spec: ImageSpec) -> str:
     parts: list[str] = []
     if inventory:
         parts.append("a photo of " + ", ".join(inventory))
-    for constraint in spec.constraints:
+    for constraint in spec.constraints if relations else ():
         parts.append(
             f"{names[constraint.subject]} {_RELATION_WORDS[constraint.relation]} "
             f"{names[constraint.target]}"
@@ -375,6 +379,7 @@ def summarize_trials(trials: Iterable[TrialRow]) -> list[MethodSummary]:
 
 
 __all__ = [
+    "PROMPT_STYLES",
     "AbortRule",
     "AttemptRow",
     "EXHAUSTIVE",

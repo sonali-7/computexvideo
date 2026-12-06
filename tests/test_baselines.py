@@ -477,3 +477,13 @@ def test_prompt_only_and_random_layout_skip_the_solver(monkeypatch):
 
     rand = make_attempt_fn(ctx, "random_layout", "cycle", "unsat", cycle, 0, 0)(0)
     assert rand.sat and rand.z3_time_ms == 0.0 and rand.gen_time_ms == 1000.0
+
+
+def test_prompt_without_relations_keeps_counts_and_colors():
+    spec = ImageSpec(
+        counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],
+        constraints=[SpatialConstraint(relation="left_of", subject="apple_1", target="apple_2")],
+        open_prompt="on a table",
+    )
+    assert "left of" in spec_to_prompt(spec)
+    assert spec_to_prompt(spec, relations=False) == "a photo of three apples, on a table"
