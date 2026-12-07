@@ -17,6 +17,7 @@ from probe import (
     X0Capture,
     probe_steps,
     property_kind,
+    scheduled_calls,
     summarize_agreement,
     x0_from_eps,
 )
@@ -107,6 +108,44 @@ def test_x0_from_eps_rejects_bad_alpha(alpha):
 )
 def test_property_kind(key, kind):
     assert property_kind(key) == kind
+
+
+# --- scheduled_calls ---------------------------------------------------------
+
+
+class FakeTimestepScheduler:
+    """Mimics ``set_timesteps``; ``extra`` models PNDM's repeated first timestep."""
+
+    def __init__(self, extra=0):
+        self.extra = extra
+        self.timesteps: list[int] = []
+        self.requested: list[int] = []
+
+    def set_timesteps(self, num_steps):
+        self.requested.append(num_steps)
+        self.timesteps = list(range(num_steps + self.extra))
+
+
+def test_scheduled_calls_matches_num_steps_for_plain_schedulers():
+    assert scheduled_calls(FakeTimestepScheduler(), 30) == 30
+
+
+def test_scheduled_calls_counts_the_extra_pndm_call():
+    scheduler = FakeTimestepScheduler(extra=1)
+    assert scheduled_calls(scheduler, 30) == 31
+    assert scheduler.requested == [30]
+
+
+def test_scheduled_calls_rejects_zero_steps():
+    with pytest.raises(ValueError):
+        scheduled_calls(FakeTimestepScheduler(), 0)
+
+
+def test_probe_indices_built_from_calls_reach_the_final_pndm_call():
+    calls = scheduled_calls(FakeTimestepScheduler(extra=1), 30)
+    steps = probe_steps(calls)
+    assert steps[-1] == 30
+    assert len(steps) == 10
 
 
 # --- capture wrapper ---------------------------------------------------------

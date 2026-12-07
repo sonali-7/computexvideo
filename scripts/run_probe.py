@@ -39,6 +39,7 @@ from probe import (
     ProbeRow,
     X0Capture,
     probe_steps,
+    scheduled_calls,
     summarize_agreement,
 )
 
@@ -176,10 +177,12 @@ def main(argv: list[str] | None = None) -> int:
         specs = load_specs(args.specs)
     else:
         specs = [(case.spec_id, case.spec) for case in SMOKE_CASES if case.expect_sat]
-    steps = probe_steps(args.num_steps, args.fractions)
-    print(f"probing scheduler calls {steps} of {args.num_steps}")
-
     pipe = load_gligen_pipeline(args.device)
+    # PNDM (the GLIGEN checkpoint's scheduler) makes num_steps + 1 calls.
+    calls = scheduled_calls(pipe.scheduler, args.num_steps)
+    steps = probe_steps(calls, args.fractions)
+    print(f"probing scheduler calls {steps} of {calls} ({args.num_steps} requested steps)")
+
     verifier = GroundingVerifier(args.device)
     verifier.load()
     print("warmup: one untimed generator and verifier pass")
@@ -205,10 +208,10 @@ def main(argv: list[str] | None = None) -> int:
                     pipe=pipe,
                     probe=capture,
                 )
-                if capture.calls != args.num_steps:
+                if capture.calls != calls:
                     raise RuntimeError(
-                        f"scheduler.step ran {capture.calls} times for {args.num_steps} steps; "
-                        "step indices would be misaligned"
+                        f"scheduler.step ran {capture.calls} times, expected {calls} "
+                        f"for {args.num_steps} steps; step indices would be misaligned"
                     )
                 final = verifier.verify(image, spec)
                 rows: list[ProbeRow] = []
@@ -217,15 +220,15 @@ def main(argv: list[str] | None = None) -> int:
                     x0 = capture.captured[step]
                     frame, decode_ms = elapsed_ms(args.device, lambda x0=x0: decode_x0(pipe, x0))
                     probed = verifier.verify(frame, spec)
-                    frames.append((f"{(step + 1) / args.num_steps:.0%}", frame))
+                    frames.append((f"{(step + 1) / calls:.0%}", frame))
                     rows.append(
                         ProbeRow(
                             spec_id=spec_id,
                             seed=seed,
                             device_name=device_name,
                             step=step,
-                            num_steps=args.num_steps,
-                            fraction=(step + 1) / args.num_steps,
+                            num_steps=calls,
+                            fraction=(step + 1) / calls,
                             timestep=capture.timesteps[step],
                             z3_time_ms=solved.solve_time_ms,
                             gen_time_ms=gen_ms,

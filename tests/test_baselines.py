@@ -370,7 +370,7 @@ def _wiring(monkeypatch, verifier):
     from probe import StopDenoising
     from scripts.run_bench import BenchContext
 
-    calls = {"gligen": 0, "prompts": []}
+    calls = {"gligen": 0, "prompts": [], "scheduler_calls": 11}
 
     def fake_generate(spec, layout, *, probe=None, **kwargs):
         calls["gligen"] += 1
@@ -380,6 +380,7 @@ def _wiring(monkeypatch, verifier):
                     probe.on_capture(step, "x0")
             except StopDenoising:
                 return None, 1000.0
+            probe.calls = calls["scheduler_calls"]
         return "final-image", 1000.0
 
     def fake_prompt_only(prompt, **kwargs):
@@ -397,6 +398,7 @@ def _wiring(monkeypatch, verifier):
         sd=object(),
         verifier=verifier,
         abort_rule=AbortRule(fractions=(0.5,)),
+        probe_calls=11,  # PNDM makes num_steps + 1 scheduler calls
     )
     return ctx, calls
 
@@ -415,7 +417,7 @@ def test_ours_aborts_on_a_failed_probe_and_charges_only_what_ran(monkeypatch):
     row = make_attempt_fn(ctx, "ours", "cup_book", "easy", _CUP_BOOK, 0, 0)(0)
 
     assert row.aborted and not row.accepted
-    assert row.abort_fraction == pytest.approx(0.5)
+    assert row.abort_fraction == pytest.approx(6 / 11)  # call 6 of 11 (PNDM: steps + 1)
     assert row.verify_time_ms == 0.0  # no final detector pass on an abandoned image
     assert row.probe_time_ms >= 40.0
     # The probe's own work sat inside the 1000 ms window and must not be double counted.
@@ -435,6 +437,24 @@ def test_ours_runs_to_the_end_when_probes_pass(monkeypatch):
     assert row.verify_time_ms == 100.0
     assert row.probe_time_ms >= 40.0
     assert row.gen_time_ms + row.probe_time_ms == pytest.approx(1000.0, abs=1e-6)
+
+
+def test_ours_raises_when_the_scheduler_call_count_is_not_what_was_planned(monkeypatch):
+    from scripts.run_bench import make_attempt_fn
+
+    ctx, calls = _wiring(monkeypatch, _FakeVerifier(fail_probe=False))
+    calls["scheduler_calls"] = 10
+    with pytest.raises(RuntimeError, match="misaligned"):
+        make_attempt_fn(ctx, "ours", "cup_book", "easy", _CUP_BOOK, 0, 0)(0)
+
+
+def test_ours_abort_fraction_uses_scheduler_calls_not_requested_steps(monkeypatch):
+    from scripts.run_bench import make_attempt_fn
+
+    ctx, _ = _wiring(monkeypatch, _FakeVerifier(fail_probe=True))
+    row = make_attempt_fn(ctx, "ours", "cup_book", "easy", _CUP_BOOK, 0, 0)(0)
+    # fraction 0.5 of 11 calls -> call index 5 (round(5.5) - 1) -> 6 / 11, not 6 / 10
+    assert row.abort_fraction == pytest.approx(6 / 11)
 
 
 def test_layout_only_never_probes_and_unsat_never_generates(monkeypatch):

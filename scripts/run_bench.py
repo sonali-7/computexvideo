@@ -195,6 +195,7 @@ class BenchContext:
     sd: Any
     verifier: Any
     abort_rule: AbortRule
+    probe_calls: int = 0  # scheduler.step calls per GLIGEN image (PNDM makes steps + 1)
 
 
 def _verified_row(
@@ -288,10 +289,10 @@ def make_attempt_fn(
             verdict = ctx.verifier.verify(frame, spec)
             state["probe_ms"] += decode_ms + verdict.verify_time_ms
             if ctx.abort_rule.should_abort(verdict.per_constraint):
-                state["abort_fraction"] = (step + 1) / ctx.num_steps
+                state["abort_fraction"] = (step + 1) / ctx.probe_calls
                 raise StopDenoising
 
-        capture = X0Capture(probe_steps(ctx.num_steps, ctx.abort_rule.fractions), on_capture)
+        capture = X0Capture(probe_steps(ctx.probe_calls, ctx.abort_rule.fractions), on_capture)
         image, window_ms = generate(
             spec,
             layout,
@@ -310,6 +311,11 @@ def make_attempt_fn(
                 aborted=True,
                 abort_fraction=state["abort_fraction"],
                 accepted=False,
+            )
+        if capture.calls != ctx.probe_calls:
+            raise RuntimeError(
+                f"scheduler.step ran {capture.calls} times, expected {ctx.probe_calls}; "
+                "probe indices would be misaligned"
             )
         return _verified_row(ctx, base, image, spec, window_ms, state["probe_ms"])
 
@@ -335,6 +341,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from generator import DEFAULT_SD_MODEL, load_gligen_pipeline, load_sd_pipeline
     from metrics import resolve_device_name
+    from probe import scheduled_calls
     from scripts.run_e2e import SMOKE_CASES, _cuda_unavailable_message, _warmup
     from verifier import GroundingVerifier
 
@@ -377,6 +384,7 @@ def main(argv: list[str] | None = None) -> int:
         sd=sd,
         verifier=verifier,
         abort_rule=AbortRule(fractions=args.abort_fractions, kinds=args.abort_kinds),
+        probe_calls=scheduled_calls(gligen.scheduler, args.num_steps) if gligen is not None else 0,
     )
     print(f"abort rule: fractions={ctx.abort_rule.fractions} kinds={sorted(ctx.abort_rule.kinds)}")
 
