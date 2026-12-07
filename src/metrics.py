@@ -20,7 +20,8 @@ class RunRecord(BaseModel):
 
     Unsatisfiable specs log ``gen_time_ms=0`` and ``verify_time_ms=0`` because
     no image was produced. ``accepted`` is true only when a generated image
-    satisfied every locked property.
+    satisfied every locked property. Layout overlap is separate: ``layout_iou``
+    can be near 0 on an accepted row, and stays unset when no image was verified.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -35,6 +36,11 @@ class RunRecord(BaseModel):
     verify_time_ms: float = Field(ge=0)
     accepted: bool
     per_constraint: dict[str, bool] = Field(default_factory=dict)
+    layout_iou: Optional[float] = None
+    objects_followed: Optional[int] = None
+    n_objects: Optional[int] = None
+    extra_detections: Optional[int] = None
+    box_iou: dict[str, float] = Field(default_factory=dict)
 
 
 def append_run_record(path: str | Path, record: RunRecord) -> None:

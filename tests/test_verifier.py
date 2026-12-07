@@ -321,7 +321,72 @@ def test_unsat_record_skips_gpu_times():
     assert record.gen_time_ms == 0
     assert record.verify_time_ms == 0
     assert record.per_constraint == {}
+    assert record.layout_iou is None
+    assert record.objects_followed is None
+    assert record.n_objects is None
+    assert record.extra_detections is None
+    assert record.box_iou == {}
     assert any(name.startswith("left_of__") for name in record.unsat_core or [])
+
+
+def _one_cup():
+    spec = ImageSpec(objects=[ObjectSpec(id="cup", label="cup")])
+    solved = solve(spec, seed=0)
+    return spec, solved
+
+
+def test_detection_on_the_planned_box_is_followed():
+    from scripts.run_e2e import record_from_solve
+
+    spec, solved = _one_cup()
+    box = solved.boxes["cup"]
+    record = record_from_solve(
+        "cup",
+        solved,
+        seed=0,
+        device_name="cpu",
+        accepted=True,
+        per_constraint={"presence__cup": True},
+        spec=spec,
+        detections=[
+            Detection(
+                label="cup",
+                score=0.9,
+                box=[box.x1, box.y1, box.x2, box.y2],
+                predicted_color=None,
+            )
+        ],
+    )
+    assert record.accepted is True
+    assert record.layout_iou > 0.3
+    assert record.objects_followed == record.n_objects == 1
+    assert record.extra_detections == 0
+    assert record.box_iou["layout_iou__cup"] > 0.3
+
+
+def test_detection_off_the_planned_box_is_an_extra():
+    from scripts.run_e2e import record_from_solve
+
+    spec, solved = _one_cup()
+    box = solved.boxes["cup"]
+    far = [0.0, 0.0, 0.05, 0.05] if box.x1 > 0.1 else [0.9, 0.9, 0.98, 0.98]
+    record = record_from_solve(
+        "cup",
+        solved,
+        seed=0,
+        device_name="cpu",
+        accepted=True,
+        per_constraint={"presence__cup": True},
+        spec=spec,
+        detections=[
+            Detection(label="cup", score=0.9, box=far, predicted_color=None)
+        ],
+    )
+    assert record.accepted is True
+    assert record.layout_iou == 0
+    assert record.objects_followed == 0
+    assert record.extra_detections == 1
+    assert record.box_iou["layout_iou__cup"] == 0
 
 
 def test_cpu_imports_do_not_load_gpu_stacks():

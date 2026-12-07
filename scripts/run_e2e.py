@@ -23,6 +23,7 @@ from dsl import CountConstraint, ImageSpec, ObjectSpec, SpatialConstraint
 from generator import generate, load_gligen_pipeline
 from metrics import RunRecord, append_run_record, resolve_device_name
 from solver import Box, SolverResult, solve
+from sweep import layout_adherence
 from verifier import GroundingVerifier
 
 
@@ -139,7 +140,30 @@ def record_from_solve(
     verify_time_ms: float = 0.0,
     accepted: bool = False,
     per_constraint: dict[str, bool] | None = None,
+    spec: ImageSpec | None = None,
+    detections=None,
 ) -> RunRecord:
+    """Build one JSONL row. Layout fields are set only after a real verify.
+
+    ``accepted`` is the spec verdict and is left as the caller passed it.
+    Overlap with the planned boxes is recorded beside it. Unsatisfiable specs
+    and rows written before verification leave those fields empty.
+    """
+    layout_iou = None
+    objects_followed = None
+    n_objects = None
+    extra_detections = None
+    box_iou: dict[str, float] = {}
+    if solved.sat and spec is not None and detections is not None:
+        adherence = layout_adherence(spec, solved, detections)
+        layout_iou = adherence.mean_iou
+        objects_followed = adherence.followed
+        n_objects = adherence.n_objects
+        extra_detections = adherence.extra
+        box_iou = {
+            f"layout_iou__{object_id}": value
+            for object_id, value in adherence.object_iou.items()
+        }
     return RunRecord(
         spec_id=spec_id,
         seed=seed,
@@ -151,6 +175,11 @@ def record_from_solve(
         verify_time_ms=verify_time_ms,
         accepted=accepted,
         per_constraint={} if per_constraint is None else per_constraint,
+        layout_iou=layout_iou,
+        objects_followed=objects_followed,
+        n_objects=n_objects,
+        extra_detections=extra_detections,
+        box_iou=box_iou,
     )
 
 
@@ -436,21 +465,23 @@ def main(argv: list[str] | None = None) -> int:
                 ),
             )
             continue
-        append_run_record(
-            jsonl_path,
-            record_from_solve(
-                case.spec_id,
-                solved,
-                seed=args.seed,
-                device_name=device_name,
-                gen_time_ms=gen_time_ms,
-                verify_time_ms=verified.verify_time_ms,
-                accepted=verified.accepted,
-                per_constraint=verified.per_constraint,
-            ),
+        logged = record_from_solve(
+            case.spec_id,
+            solved,
+            seed=args.seed,
+            device_name=device_name,
+            gen_time_ms=gen_time_ms,
+            verify_time_ms=verified.verify_time_ms,
+            accepted=verified.accepted,
+            per_constraint=verified.per_constraint,
+            spec=case.spec,
+            detections=verified.detections,
         )
+        append_run_record(jsonl_path, logged)
         print(
             f"{case.spec_id}: sat accepted={verified.accepted} "
+            f"layout_iou={logged.layout_iou:.2f} followed={logged.objects_followed}/{logged.n_objects} "
+            f"extras={logged.extra_detections} "
             f"gen_ms={gen_time_ms:.1f} verify_ms={verified.verify_time_ms:.1f} "
             f"panel={panel_path}"
         )
