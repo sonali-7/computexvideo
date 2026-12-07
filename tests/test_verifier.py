@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import sys
 
+import pytest
+
 from dsl import CountConstraint, ImageSpec, ObjectSpec, SpatialConstraint
 from solver import solve
-from verifier import Detection, verify_detections
+from verifier import Detection, GroundingVerifier, verify_detections
 
 
 def _scene_two() -> ImageSpec:
@@ -400,3 +402,59 @@ def test_cpu_imports_do_not_load_gpu_stacks():
     assert dsl and solver and generator and verifier and metrics
     for name in ("torch", "diffusers", "transformers"):
         assert name not in sys.modules
+
+
+def _stub_detector(calls):
+    """A GroundingVerifier whose model is faked: one strong cat, one weak dog."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    class Inputs(dict):
+        def to(self, device):
+            return self
+
+    verifier = GroundingVerifier("cpu")
+    verifier._torch = SimpleNamespace(inference_mode=nullcontext)
+    verifier._dino = lambda **kwargs: None
+    verifier._dino_processor = lambda **kwargs: Inputs()
+    hits = [(0.9, [10, 10, 40, 40]), (0.2, [60, 60, 90, 90])]
+
+    def post_process(outputs, model_inputs, image, box_threshold, text_threshold):
+        calls.append((box_threshold, text_threshold))
+        kept = [(score, box) for score, box in hits if score >= box_threshold]
+        names = {0.9: "cat", 0.2: "dog"}
+        return {
+            "boxes": [box for _, box in kept],
+            "scores": [score for score, _ in kept],
+            # Like the real model: no token clears a text threshold above the score.
+            "text_labels": [names[s] if s >= text_threshold else "" for s, _ in kept],
+        }
+
+    verifier._post_process = post_process
+    spec = ImageSpec(objects=[{"id": "c", "label": "cat"}, {"id": "d", "label": "dog"}])
+    return verifier, spec, SimpleNamespace(size=(100, 100))
+
+
+def test_detect_without_floor_keeps_only_boxes_over_the_cutoff():
+    calls = []
+    verifier, spec, image = _stub_detector(calls)
+    assert [d.label for d in verifier.detect(image, spec)] == ["cat"]
+    assert calls == [(0.35, 0.25)]
+
+
+def test_detect_with_floor_logs_weak_boxes_for_offline_rescoring():
+    calls = []
+    verifier, spec, image = _stub_detector(calls)
+    logged = verifier.detect(image, spec, score_floor=0.15)
+    assert [(d.label, d.score) for d in logged] == [("cat", 0.9), ("dog", 0.2)]
+    assert calls == [(0.15, 0.25), (0.15, 0.15)]
+    strict = verify_detections(logged, spec, score_threshold=0.35)
+    assert strict.per_constraint == {"presence__c": True, "presence__d": False}
+    assert verify_detections(logged, spec, score_threshold=0.15).accepted
+
+
+@pytest.mark.parametrize("floor", [0.0, 0.5])
+def test_detect_rejects_a_floor_outside_the_cutoff(floor):
+    verifier, spec, image = _stub_detector([])
+    with pytest.raises(ValueError):
+        verifier.detect(image, spec, score_floor=floor)

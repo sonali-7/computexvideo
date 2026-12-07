@@ -551,7 +551,9 @@ class GroundingVerifier:
         self._clip.to(self.device)
         self._clip.eval()
 
-    def _post_process(self, outputs, model_inputs, image) -> dict:
+    def _post_process(
+        self, outputs, model_inputs, image, box_threshold: float, text_threshold: float
+    ) -> dict:
         import inspect
 
         processor = self._dino_processor
@@ -561,19 +563,31 @@ class GroundingVerifier:
         if "input_ids" in names and "input_ids" in model_inputs:
             kwargs["input_ids"] = model_inputs["input_ids"]
         if "threshold" in names:
-            kwargs["threshold"] = self.score_threshold
+            kwargs["threshold"] = box_threshold
         elif "box_threshold" in names:
-            kwargs["box_threshold"] = self.score_threshold
+            kwargs["box_threshold"] = box_threshold
         if "text_threshold" in names:
-            kwargs["text_threshold"] = self.text_threshold
+            kwargs["text_threshold"] = text_threshold
         if "target_sizes" in names:
             width, height = image.size
             kwargs["target_sizes"] = [(height, width)]
         processed = fn(outputs, **kwargs)
         return processed[0]
 
-    def detect(self, image, spec: ImageSpec) -> list[Detection]:
-        """Run GroundingDINO, suppress duplicate boxes, then color locked crops."""
+    def detect(
+        self, image, spec: ImageSpec, *, score_floor: Optional[float] = None
+    ) -> list[Detection]:
+        """Run GroundingDINO, suppress duplicate boxes, then color locked crops.
+
+        ``score_floor`` also returns boxes weaker than ``score_threshold``, for
+        logging: :func:`verify_detections` can then re-score them offline at
+        any cutoff from the floor up. Boxes are labelled with
+        ``text_threshold`` as usual; only a box too weak to get a label that
+        way takes one from a second pass at the floor.
+        """
+        floor = self.score_threshold if score_floor is None else score_floor
+        if not 0 < floor <= self.score_threshold:
+            raise ValueError(f"score_floor {floor} is outside (0, {self.score_threshold}]")
         objects = spec.materialized_objects()
         labels = _query_labels(objects)
         if not labels:
@@ -585,14 +599,18 @@ class GroundingVerifier:
         model_inputs = model_inputs.to(self.device)
         with torch.inference_mode():
             outputs = self._dino(**model_inputs)
-        result = self._post_process(outputs, model_inputs, image)
+        result = self._post_process(outputs, model_inputs, image, floor, self.text_threshold)
         width, height = image.size
         raw_boxes = _as_list(result["boxes"])
         raw_scores = _as_list(result["scores"])
         raw_labels = _text_labels(result)
+        if floor < self.text_threshold:
+            # Same box cutoff, so both passes list the same boxes in order.
+            loose = self._post_process(outputs, model_inputs, image, floor, floor)
+            raw_labels = [kept or weak for kept, weak in zip(raw_labels, _text_labels(loose))]
         detections: list[Detection] = []
         for box, score, label in zip(raw_boxes, raw_scores, raw_labels):
-            if float(score) < self.score_threshold:
+            if float(score) < floor:
                 continue
             x1, y1, x2, y2 = (float(value) for value in box)
             detections.append(

@@ -351,3 +351,70 @@ def test_generate_accepts_a_probe():
     from generator import generate
 
     assert inspect.signature(generate).parameters["probe"].default is None
+
+
+def test_rows_from_before_detection_logging_still_load():
+    old = _row(0.5, {"presence__c": True}, {"presence__c": True}).model_dump(
+        exclude={"detection_floor", "probe_detections", "final_detections"}
+    )
+    row = ProbeRow.model_validate(old)
+    assert row.probe_detections is None and row.detection_floor is None
+
+
+def test_run_probe_logs_detections_beside_the_unchanged_verdicts(tmp_path, monkeypatch):
+    import generator
+    import metrics
+    import probe
+    import verifier
+    from scripts import run_e2e, run_probe
+
+    def fake_generate(spec, layout, *, probe=None, **kwargs):
+        scheduler_calls = 31
+        probe.calls = scheduler_calls
+        probe.captured = {step: f"x0-{step}" for step in probe.steps}
+        probe.timesteps = {step: 1 for step in probe.steps}
+        return "final", 10.0
+
+    class FakeVerifier:
+        def __init__(self, device):
+            pass
+
+        def load(self):
+            pass
+
+        def verify(self, image, spec):
+            return verifier.VerificationResult(
+                accepted=False,
+                per_constraint={"presence__x": False},
+                matched_boxes={},
+                verify_time_ms=1.0,
+            )
+
+        def detect(self, image, spec, *, score_floor):
+            return [verifier.Detection(label=str(image), score=score_floor, box=[0, 0, 1, 1])]
+
+    pipe = SimpleNamespace(scheduler=FakeTimestepScheduler(extra=1))
+    monkeypatch.setattr(generator, "load_gligen_pipeline", lambda device: pipe)
+    monkeypatch.setattr(generator, "generate", fake_generate)
+    monkeypatch.setattr(probe, "decode_x0", lambda pipe, x0: x0)
+    monkeypatch.setattr(verifier, "GroundingVerifier", FakeVerifier)
+    monkeypatch.setattr(run_e2e, "_warmup", lambda *args: None)
+    monkeypatch.setattr(metrics, "resolve_device_name", lambda device: "cpu")
+
+    code = run_probe.main(
+        ["--out", str(tmp_path), "--device", "cpu", "--fractions", "0.5,1.0"]
+    )
+    assert code == 0
+    rows = run_probe.read_rows(tmp_path / "probe.jsonl")
+    assert rows and all(row.detection_floor == 0.15 for row in rows)
+    assert all(row.probe_detections[0].label == f"x0-{row.step}" for row in rows)
+    assert all(row.final_detections[0].label == "final" for row in rows)
+    assert all(row.probe_per_constraint == {"presence__x": False} for row in rows)
+
+
+@pytest.mark.parametrize("floor", ["0", "0.4"])
+def test_detection_floor_must_not_exceed_the_verifier_cutoff(floor):
+    from scripts.run_probe import parse_args
+
+    with pytest.raises(SystemExit):
+        parse_args(["--out", "x", "--detection-floor", floor])

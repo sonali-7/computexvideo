@@ -26,6 +26,8 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from verifier import Detection
+
 DEFAULT_FRACTIONS: tuple[float, ...] = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
 
 _POSITION = {"left_of", "right_of", "above", "below"}
@@ -206,6 +208,11 @@ class ProbeRow(BaseModel):
     final_accepted: bool
     probe_per_constraint: dict[str, bool]
     final_per_constraint: dict[str, bool]
+    # Boxes down to ``detection_floor``, so verdicts can be re-scored at other
+    # cutoffs with ``verifier.verify_detections``. Absent in older runs.
+    detection_floor: Optional[float] = None
+    probe_detections: Optional[list[Detection]] = None
+    final_detections: Optional[list[Detection]] = None
 
 
 class Agreement(BaseModel):

@@ -7,6 +7,10 @@ verifies the finished image. Each (image, probe step) becomes one JSONL row,
 and ``summary.json`` / ``summary.md`` report probe-vs-final agreement per
 step and property kind.
 
+Each row also logs every detection down to ``--detection-floor`` (score, box,
+colour) for the probe frame and the final image. The verdicts and timings
+still use the normal cutoff; the logging pass runs outside the timed one.
+
 Usage (GPU):
     python -m scripts.run_probe --out runs/probe --device cuda --seed 0 \\
         --num-seeds 10 --num-steps 30
@@ -54,6 +58,14 @@ def parse_fractions(text: str) -> tuple[float, ...]:
     return values
 
 
+def parse_floor(text: str) -> float:
+    value = float(text)
+    # Re-scoring must still be able to reproduce the verifier's 0.35 verdict.
+    if not 0 < value <= 0.35:
+        raise argparse.ArgumentTypeError(f"detection floor {value} is outside (0, 0.35]")
+    return value
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Phase 3 early-denoising probe")
     parser.add_argument("--out", required=True, help="Directory for probe.jsonl and summaries")
@@ -66,6 +78,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=parse_fractions,
         default=DEFAULT_FRACTIONS,
         help="Comma-separated schedule fractions to probe, e.g. 0.1,0.2,0.5,1.0",
+    )
+    parser.add_argument(
+        "--detection-floor",
+        type=parse_floor,
+        default=0.15,
+        help="Log detections with at least this score, for re-scoring at other cutoffs",
     )
     parser.add_argument("--specs", default=None, help="JSON file of {spec_id, spec} entries")
     parser.add_argument("--save-images", action="store_true", help="Write a probe strip PNG per image")
@@ -214,6 +232,8 @@ def main(argv: list[str] | None = None) -> int:
                         f"for {args.num_steps} steps; step indices would be misaligned"
                     )
                 final = verifier.verify(image, spec)
+                floor = args.detection_floor
+                final_detections = verifier.detect(image, spec, score_floor=floor)
                 rows: list[ProbeRow] = []
                 frames: list[tuple[str, object]] = []
                 for step in steps:
@@ -239,6 +259,9 @@ def main(argv: list[str] | None = None) -> int:
                             final_accepted=final.accepted,
                             probe_per_constraint=probed.per_constraint,
                             final_per_constraint=final.per_constraint,
+                            detection_floor=floor,
+                            probe_detections=verifier.detect(frame, spec, score_floor=floor),
+                            final_detections=final_detections,
                         )
                     )
             except Exception as exc:
