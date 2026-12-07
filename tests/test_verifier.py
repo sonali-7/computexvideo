@@ -187,6 +187,37 @@ def _five_apples() -> list[Detection]:
     ]
 
 
+def test_center_color_ignores_the_background_rim():
+    from PIL import Image
+
+    from verifier import choose_predicted_color, named_color
+
+    solid = {
+        "red": (220, 30, 30),
+        "blue": (30, 60, 210),
+        "green": (30, 160, 50),
+        "yellow": (240, 220, 40),
+        "orange": (230, 120, 20),
+        "purple": (130, 40, 180),
+        "pink": (240, 120, 180),
+        "brown": (120, 70, 30),
+        "black": (15, 15, 15),
+        "white": (245, 245, 245),
+        "gray": (140, 140, 140),
+    }
+    for name, rgb in solid.items():
+        color, share = named_color(Image.new("RGB", (32, 32), rgb))
+        assert color == name and share == 1.0
+
+    rimmed = Image.new("RGB", (40, 40), (120, 70, 30))
+    rimmed.paste(Image.new("RGB", (24, 24), (30, 60, 210)), (8, 8))
+    color, share = named_color(rimmed.crop((10, 10, 30, 30)))
+    assert color == "blue" and share >= 0.45
+    # CLIP calling the same crop white must not override a clear center vote.
+    assert choose_predicted_color("blue", share, "white") == "blue"
+    assert choose_predicted_color("brown", 0.2, "white") == "white"
+
+
 def test_extra_detections_fail_a_locked_count():
     spec = ImageSpec(
         counts=[CountConstraint(label="apple", count=3, id_prefix="apple")],

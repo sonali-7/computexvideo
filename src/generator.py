@@ -29,6 +29,9 @@ DEFAULT_GLIGEN_MODEL = "masterful/gligen-1-4-generation-text-box"
 DEFAULT_NEGATIVE_PROMPT = (
     "watermark, text, logo, stock photo, blurry, deformed, ugly"
 )
+# Benchmark grounding window. A beta of 1.0 keeps grounding on for the whole
+# schedule and costs about 25% more generation time; the sweep did not show
+# that this buys enough layout adherence to spend it. Box size is the lever.
 DEFAULT_GLIGEN_BETA = 0.35
 # Plain SD1.x for the prompt-only baselines. GLIGEN's checkpoint is SD1.4-based.
 DEFAULT_SD_MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"

@@ -326,6 +326,31 @@ def test_render_layout_writes_png(tmp_path):
     assert len(payload) > 1000
 
 
+def test_size_floor_grows_the_suite_without_new_conflicts():
+    """The raised soft floor fits every satisfiable suite spec.
+
+    size_overflow and chain_overflow stay unsatisfiable: their locked sizes
+    were already past this floor.
+    """
+    import json
+    from pathlib import Path
+
+    entries = json.loads(
+        (Path(__file__).parents[1] / "results" / "specs" / "suite.json").read_text()
+    )
+    sides: list[float] = []
+    for entry in entries:
+        spec = ImageSpec.model_validate(entry["spec"])
+        result = solve(spec, seed=0)
+        assert result.sat is (entry["bucket"] != "unsat"), entry["spec_id"]
+        if entry["family"] in {"size_overflow", "chain_overflow"}:
+            assert result.sat is False
+        if result.boxes:
+            sides.extend(min(box.width, box.height) for box in result.boxes.values())
+    sides.sort()
+    assert sides[len(sides) // 2] >= 0.20
+
+
 def test_soft_priors_do_not_reject_a_tight_valid_spec():
     """A user-locked size outside the category prior is still satisfiable."""
     spec = ImageSpec(objects=[ObjectSpec(id="big", label="apple", min_size=0.6)])

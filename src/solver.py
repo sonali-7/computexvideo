@@ -290,8 +290,13 @@ def _add_soft_priors(
     constraints: list[SpatialConstraint],
     variables: dict[str, dict[str, z3.ArithRef]],
     seed: int,
-) -> None:
-    """Category shape, spacing, and a low-weight seeded center nudge."""
+) -> z3.ArithRef:
+    """Category shape, spacing, and a low-weight seeded center nudge.
+
+    Returns an L1 penalty toward those same centers. The caller minimizes it
+    only after the soft constraints, so a seed picks one layout when several
+    sizes and positions satisfy the priors.
+    """
     widths: dict[str, z3.ArithRef] = {}
     heights: dict[str, z3.ArithRef] = {}
     for obj in objects:
@@ -346,6 +351,7 @@ def _add_soft_priors(
             _add_soft(opt, gapped, 2)
 
     rng = random.Random(seed)
+    slacks: list[z3.ArithRef] = []
     for obj in objects:
         box = variables[obj.id]
         center_x = (box["x1"] + box["x2"]) / 2
@@ -355,6 +361,16 @@ def _add_soft_priors(
         # Equality is the nudge. Weight 1 loses to aspect, size, and spacing.
         _add_soft(opt, center_x == target_x, 1)
         _add_soft(opt, center_y == target_y, 1)
+        for axis, center, target in (
+            ("x", center_x, target_x),
+            ("y", center_y, target_y),
+        ):
+            positive = z3.Real(f"cd_{obj.id}_{axis}_p")
+            negative = z3.Real(f"cd_{obj.id}_{axis}_n")
+            opt.add(positive >= 0, negative >= 0)
+            opt.add(center - target == positive - negative)
+            slacks.extend((positive, negative))
+    return z3.Sum(slacks) if slacks else z3.RealVal(0)
 
 
 def _optimize_model(
@@ -369,7 +385,22 @@ def _optimize_model(
     opt.set("timeout", OPTIMIZE_TIMEOUT_MS)
     for _name, expr in tracked:
         opt.add(expr)
-    _add_soft_priors(opt, objects, constraints, variables, seed)
+    center_penalty = _add_soft_priors(opt, objects, constraints, variables, seed)
+    # Soft constraints are the first objective. Among layouts that meet them,
+    # sit on the size floor, then take the seeded center.
+    opt.minimize(
+        z3.Sum(
+            [
+                variables[obj.id]["x2"] - variables[obj.id]["x1"]
+                for obj in objects
+            ]
+            + [
+                variables[obj.id]["y2"] - variables[obj.id]["y1"]
+                for obj in objects
+            ]
+        )
+    )
+    opt.minimize(center_penalty)
     if opt.check() != z3.sat:
         return None
     return opt.model()

@@ -3,7 +3,8 @@
 :func:`verify_detections` is pure CPU and is what the unit tests call. It
 searches for an injective assignment of detections to spec objects.
 :class:`GroundingVerifier` is the GPU wrapper: GroundingDINO for boxes, and
-CLIP color classification only for crops whose label is locked to a color.
+HSV on the center of each crop for locked colors. CLIP is only the fallback
+when that center has no majority color.
 
 Spatial checks follow GenEval's center test rather than the solver's strict
 separation. A generated object counts as left of another when its center is
@@ -35,6 +36,11 @@ NON_OVERLAP_FRACTION = 0.1
 SIZE_TOLERANCE = 0.02
 # Same-class boxes with IoU above this are one object. The lower score is dropped.
 NMS_IOU_THRESHOLD = 0.5
+# Central fraction of a detection box scored for color, so the background rim
+# (table, wall) does not outvote the object.
+COLOR_CENTER_FRACTION = 0.5
+# Share of center pixels that must agree before HSV overrides CLIP.
+HSV_COLOR_MAJORITY = 0.45
 
 GROUNDING_DINO_ID = "IDEA-Research/grounding-dino-tiny"
 CLIP_ID = "openai/clip-vit-base-patch32"
@@ -115,6 +121,61 @@ def _overlap_fraction(a: Sequence[float], b: Sequence[float]) -> float:
     if smaller <= 0:
         return 0.0
     return _intersection(a, b) / smaller
+
+
+def _hsv_name(hue: int, saturation: int, value: int) -> str:
+    """Map one PIL HSV pixel (0-255 channels) to a palette name."""
+    if value < 45:
+        return "black"
+    if saturation < 40:
+        return "white" if value >= 180 else "gray"
+    if hue < 12 or hue >= 248:
+        return "red"
+    if hue < 32:
+        return "brown" if value < 150 else "orange"
+    if hue < 55:
+        return "yellow"
+    if hue < 130:
+        return "green"
+    if hue < 185:
+        return "blue"
+    if hue < 220:
+        return "purple"
+    return "pink"
+
+
+def named_color(image) -> tuple[str, float]:
+    """Majority palette color of ``image`` and the share of pixels that voted for it."""
+    raw = image.convert("HSV").tobytes()
+    counts: Counter[str] = Counter(
+        _hsv_name(raw[index], raw[index + 1], raw[index + 2])
+        for index in range(0, len(raw), 3)
+    )
+    total = sum(counts.values())
+    if total == 0:
+        return "gray", 0.0
+    color, votes = counts.most_common(1)[0]
+    return color, votes / total
+
+
+def choose_predicted_color(
+    hsv_color: Optional[str],
+    hsv_share: float,
+    clip_color: Optional[str],
+) -> Optional[str]:
+    """Prefer a confident center-crop vote. CLIP breaks a tie when the crop is mixed."""
+    if hsv_color is not None and hsv_share >= HSV_COLOR_MAJORITY:
+        return hsv_color
+    return clip_color or hsv_color
+
+
+def _central_box(box: Sequence[float], fraction: float = COLOR_CENTER_FRACTION) -> list[float]:
+    x1, y1, x2, y2 = box
+    cx = (x1 + x2) / 2.0
+    cy = (y1 + y2) / 2.0
+    half_w = (x2 - x1) * fraction / 2.0
+    half_h = (y2 - y1) * fraction / 2.0
+    return [cx - half_w, cy - half_h, cx + half_w, cy + half_h]
 
 
 def colors_match(expected: str, predicted: Optional[str]) -> bool:
@@ -433,10 +494,11 @@ def _text_labels(result: dict) -> list[str]:
 
 
 class GroundingVerifier:
-    """GroundingDINO boxes plus CLIP colors for locked color attributes.
+    """GroundingDINO boxes plus a center-crop color check for locked colors.
 
     :meth:`load` pulls both models before a timed loop. :meth:`verify` still
-    loads whatever is missing, and CLIP runs only when a spec locks a color.
+    loads whatever is missing. HSV names the center of the box; CLIP is used
+    only when that center has no majority color.
     """
 
     def __init__(
@@ -549,14 +611,16 @@ class GroundingVerifier:
             return detections
         crops = []
         indexes = []
+        hsv_votes: list[tuple[Optional[str], float]] = []
         for index, detection in enumerate(detections):
             if _norm_label(detection.label) not in colored:
                 continue
-            crop = _crop(image, detection.box)
+            crop = _crop(image, _central_box(detection.box))
             if crop is None:
                 continue
             crops.append(crop)
             indexes.append(index)
+            hsv_votes.append(named_color(crop))
         if not crops:
             return detections
         self._ensure_clip()
@@ -573,9 +637,10 @@ class GroundingVerifier:
             logits = self._clip(**inputs).logits_per_image
         choices = logits.argmax(dim=-1).detach().cpu().tolist()
         updated = list(detections)
-        for index, choice in zip(indexes, choices):
+        for index, choice, (hsv_color, share) in zip(indexes, choices, hsv_votes):
+            predicted = choose_predicted_color(hsv_color, share, COLOR_NAMES[int(choice)])
             updated[index] = detections[index].model_copy(
-                update={"predicted_color": COLOR_NAMES[int(choice)]}
+                update={"predicted_color": predicted}
             )
         return updated
 
@@ -605,7 +670,11 @@ __all__ = [
     "NMS_IOU_THRESHOLD",
     "class_nms",
     "VerificationResult",
+    "COLOR_CENTER_FRACTION",
+    "HSV_COLOR_MAJORITY",
+    "choose_predicted_color",
     "colors_match",
+    "named_color",
     "relation_holds",
     "verify_detections",
 ]

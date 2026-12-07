@@ -1,0 +1,25 @@
+{"spec_id":"easy_spatial","seed":0,"device_name":"Tesla T4","sat":true,"unsat_core":null,"z3_time_ms":358.0248709999978,"gen_time_ms":5122.53857421875,"verify_time_ms":321.2320556640625,"accepted":true,"per_constraint":{"presence__cup":true,"presence__book":true,"left_of__cup__book":true}}
+{"spec_id":"count_apples","seed":0,"device_name":"Tesla T4","sat":true,"unsat_core":null,"z3_time_ms":26.709059000040725,"gen_time_ms":5177.666015625,"verify_time_ms":331.52294921875,"accepted":false,"per_constraint":{"presence__apple_1":true,"presence__apple_2":true,"presence__apple_3":true,"left_of__apple_1__apple_2":true,"left_of__apple_2__apple_3":true,"exact_count__apple":false}}
+{"spec_id":"color_attribution","seed":0,"device_name":"Tesla T4","sat":true,"unsat_core":null,"z3_time_ms":15.439197999967291,"gen_time_ms":5196.9482421875,"verify_time_ms":360.9198913574219,"accepted":false,"per_constraint":{"presence__apple":true,"color__apple":true,"presence__bowl":false,"color__bowl":false,"left_of__apple__bowl":false}}
+{"spec_id":"four_object","seed":0,"device_name":"Tesla T4","sat":true,"unsat_core":null,"z3_time_ms":43.64770300003329,"gen_time_ms":5289.02783203125,"verify_time_ms":339.5361328125,"accepted":true,"per_constraint":{"presence__plant":true,"presence__sofa":true,"presence__lamp":true,"presence__table":true,"left_of__plant__sofa":true,"right_of__lamp__sofa":true,"below__table__sofa":true,"non_overlapping__plant__table":true,"non_overlapping__lamp__table":true}}
+{"spec_id":"spatial_cycle","seed":0,"device_name":"Tesla T4","sat":false,"unsat_core":["canvas__a","canvas__b","canvas__c","left_of__a__b","left_of__b__c","left_of__c__a"],"z3_time_ms":6.904020999968452,"gen_time_ms":0.0,"verify_time_ms":0.0,"accepted":false,"per_constraint":{}}
+{"spec_id":"impossible_inside","seed":0,"device_name":"Tesla T4","sat":false,"unsat_core":["inside__apple__bowl","min_size__apple","non_overlapping__apple__bowl"],"z3_time_ms":6.136673000014525,"gen_time_ms":0.0,"verify_time_ms":0.0,"accepted":false,"per_constraint":{}}
+
+{model.safetensors: downloading bytes: 100% 432M/432M [00:04<00:00, 88.4MB/s, 36.8MB/s  ]
+model.safetensors: reconstructing file: 100% 605M/605M [00:04<00:00, 124MB/s, 52.2MB/s  ]
+warmup: done
+easy_spatial: wrote layout panel /content/drive/MyDrive/layout_exp/phase2_smoke/easy_spatial.png
+100% 30/30 [00:04<00:00,  6.12it/s]
+easy_spatial: sat accepted=True gen_ms=5122.5 verify_ms=321.2 panel=/content/drive/MyDrive/layout_exp/phase2_smoke/easy_spatial.png
+count_apples: wrote layout panel /content/drive/MyDrive/layout_exp/phase2_smoke/count_apples.png
+100% 30/30 [00:04<00:00,  6.05it/s]
+count_apples: sat accepted=False gen_ms=5177.7 verify_ms=331.5 panel=/content/drive/MyDrive/layout_exp/phase2_smoke/count_apples.png
+color_attribution: wrote layout panel /content/drive/MyDrive/layout_exp/phase2_smoke/color_attribution.png
+100% 30/30 [00:04<00:00,  6.03it/s]
+color_attribution: sat accepted=False gen_ms=5196.9 verify_ms=360.9 panel=/content/drive/MyDrive/layout_exp/phase2_smoke/color_attribution.png
+four_object: wrote layout panel /content/drive/MyDrive/layout_exp/phase2_smoke/four_object.png
+100% 30/30 [00:05<00:00,  5.92it/s]
+four_object: sat accepted=True gen_ms=5289.0 verify_ms=339.5 panel=/content/drive/MyDrive/layout_exp/phase2_smoke/four_object.png
+spatial_cycle: unsat core=['canvas__a', 'canvas__b', 'canvas__c', 'left_of__a__b', 'left_of__b__c', 'left_of__c__a']
+impossible_inside: unsat core=['inside__apple__bowl', 'min_size__apple', 'non_overlapping__apple__bowl']
+pngs in /content/drive/MyDrive/layout_exp/phase2_smoke: ['color_attribution.png', 'count_apples.png', 'easy_spatial.png', 'four_object.png']}
