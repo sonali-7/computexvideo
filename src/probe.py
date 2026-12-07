@@ -51,6 +51,22 @@ def probe_steps(
     return sorted(steps)
 
 
+def scheduled_calls(scheduler: Any, num_steps: int) -> int:
+    """How many times a pipeline will call ``scheduler.step`` for ``num_steps``.
+
+    Usually ``num_steps``, but PNDM with ``skip_prk_steps`` (the GLIGEN
+    checkpoint's scheduler) repeats one timestep and makes ``num_steps + 1``
+    calls. Probe indices are call indices, so build them from this number,
+    not from ``num_steps``. ``set_timesteps`` resets the scheduler's state and
+    the pipeline calls it again with the same argument, so calling it first
+    is safe.
+    """
+    if num_steps < 1:
+        raise ValueError("num_steps must be at least 1")
+    scheduler.set_timesteps(num_steps)
+    return len(scheduler.timesteps)
+
+
 def x0_from_eps(x_t: Any, eps: Any, alpha_cumprod: float) -> Any:
     """Tweedie one-step clean estimate for an epsilon-prediction model.
 
@@ -268,6 +284,7 @@ __all__ = [
     "decode_x0",
     "probe_steps",
     "property_kind",
+    "scheduled_calls",
     "summarize_agreement",
     "x0_from_eps",
 ]
