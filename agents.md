@@ -9,11 +9,12 @@ Reduce wasted GPU compute in text-to-image diffusion by:
 
 ## Architecture & Workflow Rules
 - **Local CPU vs. Colab GPU split:** All logic lives in `src/` and `scripts/`. Never put core logic in Jupyter notebooks. `notebooks/colab_runner.ipynb` is a thin CLI runner only.
-- **No GPU imports at module top-level in symbolic code:** `src/dsl.py` and `src/solver.py` must run on CPU without importing `torch`, `diffusers`, or `transformers`.
-- **Dependencies:** Keep `pyproject.toml` split into core/CPU deps (`z3-solver`, `pydantic`, `matplotlib`, `pytest`) and `[gpu]` optional deps (`torch`, `diffusers`, `transformers`, `accelerate`, `Pillow`).
+- **No GPU imports at module top-level in symbolic code:** `src/dsl.py`, `src/solver.py`, `src/parser.py`, and `src/refinement.py` must run on CPU without importing `torch`, `diffusers`, or `transformers`.
+- **Dependencies:** Keep `pyproject.toml` split into core/CPU deps (`z3-solver`, `pydantic`, `matplotlib`, `pytest`, `lark`) and `[gpu]` optional deps (`torch`, `diffusers`, `transformers`, `accelerate`, `Pillow`).
 
 ## Coding & Scientific Standards
-- **Typed Specs (`src/dsl.py`):** Use `pydantic` v2 models. Explicitly distinguish locked vs. open properties. Start with: object counts, 2D bounding-box spatial relations (`left_of`, `right_of`, `above`, `below`, `non_overlapping`, `inside`, `min_size`), and color/attribute tags.
+- **Typed Specs (`src/dsl.py`):** Use `pydantic` v2 models. Explicitly distinguish locked vs. open properties. Start with: object counts, 2D bounding-box spatial relations (`left_of`, `right_of`, `above`, `below`, `non_overlapping`, `inside`, `min_size`), and color/attribute tags. `locked_counts` is the opt-in exact detection cardinality; labels left out stay existential.
+- **Surface syntax (`src/grammar.lark`, `src/parser.py`, `src/refinement.py`):** `parse_spec` / `format_spec` lower the creator-facing scene language to an `ImageSpec`. `count = exact` fills `locked_counts`. `check_inhabitation` is Stage 1 satisfiability. `is_subtype` is semantic subtyping of the hard layout formula, plus locked colors and exact counts, which Z3 does not see. The judgments live in `refinement.py` because a top-level `types` module would replace the standard library when `src/` is on `PYTHONPATH`.
 - **Z3 Solver (`src/solver.py`):**
   - Encode bounding boxes as $(x_1, y_1, x_2, y_2) \in [0, 1]^4$ in linear real arithmetic (`QF_LRA`) with $x_1 < x_2$ and $y_1 < y_2$.
   - Always use `solver.assert_and_track(constraint, name)` so unsat specs return a minimal unsat core explaining the conflict.

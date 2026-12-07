@@ -394,9 +394,11 @@ def test_cpu_imports_do_not_load_gpu_stacks():
     import dsl
     import generator
     import metrics
+    import parser
+    import refinement
     import solver
     import verifier
 
-    assert dsl and solver and generator and verifier and metrics
+    assert dsl and solver and generator and verifier and metrics and parser and refinement
     for name in ("torch", "diffusers", "transformers"):
         assert name not in sys.modules

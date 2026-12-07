@@ -12,6 +12,7 @@ dependencies = [
     "pydantic>=2",
     "matplotlib",
     "pytest",
+    "lark",
 ]
 
 # GPU stack is optional and is not imported by the symbolic modules.
@@ -27,7 +28,7 @@ gpu = [
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["dsl", "solver", "visualize", "generator", "verifier", "metrics", "priors", "probe", "baselines", "specgen", "sweep"]
+py-modules = ["dsl", "solver", "visualize", "generator", "verifier", "metrics", "priors", "probe", "baselines", "specgen", "sweep", "parser", "refinement"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

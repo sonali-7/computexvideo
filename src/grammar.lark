@@ -1,0 +1,42 @@
+// Creator-facing surface syntax for an ImageSpec.
+//
+// scene "on a table" {
+//   a1, a2, a3 : "apple" { color = "red", count = exact, min_size = 0.15 }
+//   cup : "cup"
+//   count "bowl" * 1 as bowl { color = "blue" }
+//   lock "apple" = 3
+//   assert left_of(a1, a2)
+// }
+
+scene: "scene" STRING "{" statement* "}"
+
+statement: declaration | count_decl | lock_stmt | assertion
+
+declaration: id_list ":" STRING refinement?
+id_list: NAME ("," NAME)*
+
+count_decl: "count" STRING "*" NUMBER ("as" NAME)? refinement?
+lock_stmt: "lock" STRING "=" NUMBER
+
+refinement: "{" [attr ("," attr)*] "}"
+attr: color_attr | count_attr | min_attr | max_attr
+color_attr: "color" "=" STRING
+count_attr: "count" "=" count_mode
+min_attr: "min_size" "=" NUMBER
+max_attr: "max_size" "=" NUMBER
+count_mode: EXACT | AT_LEAST
+
+assertion: "assert" RELATION "(" NAME "," NAME ")"
+
+RELATION: "left_of" | "right_of" | "above" | "below" | "inside" | "non_overlapping"
+EXACT: "exact"
+AT_LEAST: "at_least"
+
+NAME: /[A-Za-z_][A-Za-z0-9_]*/
+NUMBER: /(?:0|[1-9][0-9]*)(?:\.[0-9]+)?/
+STRING: /"(?:[^"\\]|\\.)*"/
+
+COMMENT: /(?:\/\/|#)[^\n]*/
+
+%ignore COMMENT
+%ignore /[ \t\r\n]+/
