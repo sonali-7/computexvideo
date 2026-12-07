@@ -418,3 +418,38 @@ def test_detection_floor_must_not_exceed_the_verifier_cutoff(floor):
 
     with pytest.raises(SystemExit):
         parse_args(["--out", "x", "--detection-floor", floor])
+
+
+def test_decode_x0_converts_the_vae_range_only_once(monkeypatch):
+    import sys
+    from contextlib import nullcontext
+
+    import numpy as np
+
+    import probe
+
+    class Pixels(np.ndarray):
+        def clamp(self, low, high):
+            return self.clip(low, high)
+
+    class Latents:
+        def to(self, **kwargs):
+            return 1.0
+
+    def postprocess(image, output_type):
+        # What diffusers' VaeImageProcessor does: [-1, 1] -> [0, 1].
+        return [(image / 2 + 0.5).clip(0, 1)]
+
+    decoded = np.array([-1.0, 0.0, 1.0]).view(Pixels)  # black, grey, white
+    pipe = SimpleNamespace(
+        vae=SimpleNamespace(
+            device="cpu",
+            dtype=None,
+            config=SimpleNamespace(scaling_factor=1.0),
+            decode=lambda latents: SimpleNamespace(sample=decoded),
+        ),
+        image_processor=SimpleNamespace(postprocess=postprocess),
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(inference_mode=nullcontext))
+
+    assert probe.decode_x0(pipe, Latents()).tolist() == [0.0, 0.5, 1.0]

@@ -173,7 +173,7 @@ class X0Capture:
                 del scheduler.step
 
 
-def decode_x0(pipe: Any, x0_latents: Any, *, clamp: bool = True):
+def decode_x0(pipe: Any, x0_latents: Any):
     """Decode an x0-hat latent with the pipeline VAE into a PIL image."""
     import torch
 
@@ -181,10 +181,9 @@ def decode_x0(pipe: Any, x0_latents: Any, *, clamp: bool = True):
     with torch.inference_mode():
         scaled = x0_latents.to(device=vae.device, dtype=vae.dtype) / vae.config.scaling_factor
         decoded = vae.decode(scaled).sample
-    image = (decoded / 2 + 0.5)
-    if clamp:
-        image = image.clamp(0, 1)
-    return pipe.image_processor.postprocess(image, output_type="pil")[0]
+    # postprocess maps the VAE's [-1, 1] to [0, 1] and clamps. Doing that here
+    # too would apply it twice and wash the frame out.
+    return pipe.image_processor.postprocess(decoded, output_type="pil")[0]
 
 
 class ProbeRow(BaseModel):
