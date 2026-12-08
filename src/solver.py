@@ -387,7 +387,11 @@ def _optimize_model(
         opt.add(expr)
     center_penalty = _add_soft_priors(opt, objects, constraints, variables, seed)
     # Soft constraints are the first objective. Among layouts that meet them,
-    # sit on the size floor, then take the seeded center.
+    # sit on the size floor, take the seeded center, and then the lowest
+    # coordinates. The L1 center penalty is often flat along a whole segment
+    # (two boxes sliding together, one toward its target and one away), and
+    # Z3's pick on that segment depends on what it solved earlier in the
+    # process. The coordinate objectives leave exactly one optimum.
     opt.minimize(
         z3.Sum(
             [
@@ -401,6 +405,9 @@ def _optimize_model(
         )
     )
     opt.minimize(center_penalty)
+    for coordinate in ("x1", "y1", "x2", "y2"):
+        for obj in objects:
+            opt.minimize(variables[obj.id][coordinate])
     if opt.check() != z3.sat:
         return None
     return opt.model()

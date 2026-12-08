@@ -281,6 +281,57 @@ def test_open_prompt_does_not_affect_layout():
         )
 
 
+_ORDER_SCRIPT = """
+import json, sys
+from dsl import ImageSpec
+from solver import solve
+entries = json.load(open(sys.argv[1]))
+if sys.argv[2] == "reverse":
+    entries = entries[::-1]
+layouts = {}
+for entry in entries:
+    result = solve(ImageSpec.model_validate(entry["spec"]), seed=0)
+    layouts[entry["spec_id"]] = (
+        None if not result.sat
+        else {k: [b.x1, b.y1, b.x2, b.y2] for k, b in result.boxes.items()}
+    )
+print(json.dumps(layouts))
+"""
+
+
+def test_layout_does_not_depend_on_what_was_solved_before(tmp_path):
+    """Each order runs in a fresh process, so Z3 starts from different histories."""
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    suite = json.loads(Path("results/specs/suite.json").read_text(encoding="utf-8"))
+    # Before the coordinate tie-break, each of these moved with solve order.
+    wanted = {
+        "easy_009_pair_relation",
+        "hard_000_count_chain",
+        "hard_002_containment",
+        "hard_005_count_chain",
+        "hard_010_count_chain",
+        "hard_017_containment",
+    }
+    entries = [entry for entry in suite if entry["spec_id"] in wanted]
+    assert len(entries) == len(wanted)
+    specs = tmp_path / "specs.json"
+    specs.write_text(json.dumps(entries), encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(Path("src").resolve())}
+
+    def run(order):
+        output = subprocess.check_output(
+            [sys.executable, "-c", _ORDER_SCRIPT, str(specs), order], env=env, text=True
+        )
+        return json.loads(output)
+
+    assert run("forward") == run("reverse")
+
+
 def test_seed_samples_distinct_feasible_layouts():
     spec = ImageSpec(objects=[ObjectSpec(id="box", label="box", color="green")])
     first = solve(spec, seed=1)
