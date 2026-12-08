@@ -88,6 +88,16 @@ def test_suite_entries_load_with_buckets():
     assert {entry.bucket for entry in entries} == {"easy", "hard", "unsat"}
 
 
+def test_mini_suite_is_an_unchanged_subset_of_the_suite():
+    full = {entry["spec_id"]: entry for entry in json.loads(open("results/specs/suite.json").read())}
+    mini = json.loads(open("results/specs/suite_mini.json").read())
+    assert [entry["bucket"] for entry in mini].count("easy") == 5
+    assert [entry["bucket"] for entry in mini].count("hard") == 2
+    assert all(entry == full[entry["spec_id"]] for entry in mini)
+    assert all(entry["split"] == "test" for entry in mini)
+    assert len(load_entries("results/specs/suite_mini.json")) == 7
+
+
 def test_z3_skips_unsat_specs_but_random_and_plain_still_generate():
     rows, calls = _run(_entries("spatial_cycle"), seeds=[0])
     by_method = {row.method: row for row in rows}
