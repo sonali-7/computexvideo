@@ -56,9 +56,9 @@ class ComparisonRow(BaseModel):
     device_name: str
     sat: bool
     unsat_core: Optional[list[str]] = None
-    z3_time_ms: float = Field(ge=0)
-    gen_time_ms: float = Field(ge=0)
-    verify_time_ms: float = Field(ge=0)
+    z3_time_ms: float = Field(default=0.0, ge=0)
+    gen_time_ms: float = Field(default=0.0, ge=0)
+    verify_time_ms: float = Field(default=0.0, ge=0)
     accepted: bool
     per_constraint: dict[str, bool] = Field(default_factory=dict)
     prompt: str
