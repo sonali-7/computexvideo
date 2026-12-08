@@ -141,3 +141,37 @@ def test_generate_accepts_a_prompt_style():
     import inspect
 
     assert inspect.signature(generate).parameters["prompt_style"].default == "objects"
+
+
+def test_plain_gligen_shares_the_caption_and_is_not_a_layout():
+    from scripts.run_e2e import SMOKE_CASES
+    from generator import PLAIN_GLIGEN_BETA, build_plain_gligen_conditioning
+    from solver import solve
+
+    case = next(item for item in SMOKE_CASES if item.spec_id == "easy_spatial")
+    solved = solve(case.spec, seed=0)
+    layout = build_gligen_conditioning(case.spec, solved)
+    plain = build_plain_gligen_conditioning(case.spec)
+    assert PLAIN_GLIGEN_BETA == 0.0
+    assert plain.prompt == layout.prompt
+    assert plain.gligen_phrases == layout.gligen_phrases
+    assert plain.gligen_boxes != layout.gligen_boxes
+    assert len({tuple(box) for box in plain.gligen_boxes}) == 1
+
+
+def test_plain_gligen_does_not_need_a_solver_result():
+    from scripts.run_e2e import SMOKE_CASES
+    from generator import build_plain_gligen_conditioning
+
+    cycle = next(item for item in SMOKE_CASES if item.spec_id == "spatial_cycle")
+    plain = build_plain_gligen_conditioning(cycle.spec)
+    assert plain.prompt
+    assert len(plain.gligen_phrases) == 3
+    assert len(plain.gligen_boxes) == 3
+
+
+def test_plain_gligen_rejects_an_unknown_style():
+    from generator import build_plain_gligen_conditioning
+
+    with pytest.raises(ValueError):
+        build_plain_gligen_conditioning(_counted_spec(), "poetic")

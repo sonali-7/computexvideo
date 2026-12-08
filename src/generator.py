@@ -33,6 +33,13 @@ DEFAULT_NEGATIVE_PROMPT = (
 # schedule and costs about 25% more generation time; the sweep did not show
 # that this buys enough layout adherence to spend it. Box size is the lever.
 DEFAULT_GLIGEN_BETA = 0.35
+# No layout. The pipeline turns the grounding fuser off when
+# ``i == int(beta * steps)``. At 0 that happens before the first denoising step.
+PLAIN_GLIGEN_BETA = 0.0
+# The pipeline API requires one box per phrase. These coordinates are not a
+# layout: generate_plain always passes PLAIN_GLIGEN_BETA, so the fuser never
+# reads them.
+_PLAIN_UNUSED_BOX = [0.0, 0.0, 0.01, 0.01]
 # Plain SD1.x for the prompt-only baselines. GLIGEN's checkpoint is SD1.4-based.
 DEFAULT_SD_MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 
@@ -138,6 +145,30 @@ def build_gligen_conditioning(
         prompt=global_prompt(spec, objects, prompt_style),
         gligen_phrases=phrases,
         gligen_boxes=boxes,
+    )
+
+
+def build_plain_gligen_conditioning(
+    spec: ImageSpec,
+    prompt_style: str = "objects",
+) -> GligenConditioning:
+    """Caption and phrases for GLIGEN with grounding turned off.
+
+    The prompt and the per-object phrases match :func:`build_gligen_conditioning`.
+    The boxes are a pipeline placeholder, not a solved layout. Pair this with
+    :data:`PLAIN_GLIGEN_BETA`.
+    """
+    if prompt_style not in PROMPT_STYLES:
+        raise ValueError(f"prompt style must be one of {PROMPT_STYLES}, got {prompt_style!r}")
+    if not isinstance(spec, ImageSpec):
+        spec = ImageSpec.model_validate(spec)
+    objects = spec.materialized_objects()
+    if not objects:
+        raise ValueError("plain GLIGEN conditioning needs at least one object")
+    return GligenConditioning(
+        prompt=global_prompt(spec, objects, prompt_style),
+        gligen_phrases=[object_phrase(obj) for obj in objects],
+        gligen_boxes=[list(_PLAIN_UNUSED_BOX) for _ in objects],
     )
 
 
@@ -338,14 +369,56 @@ def generate(
     return elapsed_ms(device, _run)
 
 
+def generate_plain(
+    spec: ImageSpec,
+    *,
+    device: str = "cuda",
+    seed: int = 0,
+    num_inference_steps: int = 30,
+    negative_prompt: str = DEFAULT_NEGATIVE_PROMPT,
+    pipe: Any = None,
+    model_id: str = DEFAULT_GLIGEN_MODEL,
+    prompt_style: str = "objects",
+) -> tuple[Image.Image, float]:
+    """Sample from the GLIGEN checkpoint with the caption only.
+
+    Same weights, seed, and caption as :func:`generate`. Grounding is off for
+    every denoising step (``PLAIN_GLIGEN_BETA``). This is not
+    :func:`generate_prompt_only`, which loads a different Stable Diffusion
+    checkpoint.
+    """
+    conditioning = build_plain_gligen_conditioning(spec, prompt_style)
+    torch = _torch()
+    pipeline = pipe if pipe is not None else load_gligen_pipeline(device, model_id)
+    gen_device = "cuda" if str(device).startswith("cuda") else "cpu"
+    generator = torch.Generator(device=gen_device).manual_seed(seed)
+    kwargs = _generation_kwargs(
+        conditioning,
+        num_inference_steps=num_inference_steps,
+        generator=generator,
+        gligen_scheduled_sampling_beta=PLAIN_GLIGEN_BETA,
+        negative_prompt=negative_prompt,
+        callback_on_step_end=None,
+        callback_on_step_end_tensor_inputs=None,
+    )
+
+    def _run() -> Image.Image:
+        return pipeline(**kwargs).images[0]
+
+    return elapsed_ms(device, _run)
+
+
 __all__ = [
     "DEFAULT_GLIGEN_BETA",
     "DEFAULT_GLIGEN_MODEL",
     "DEFAULT_NEGATIVE_PROMPT",
     "DEFAULT_SD_MODEL",
     "GligenConditioning",
+    "PLAIN_GLIGEN_BETA",
     "build_gligen_conditioning",
+    "build_plain_gligen_conditioning",
     "generate",
+    "generate_plain",
     "generate_prompt_only",
     "global_prompt",
     "prompt_for",
