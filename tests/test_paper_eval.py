@@ -20,7 +20,9 @@ from paper_eval import (
     expected_attempts,
     fit_soft,
     images_from_rows,
+    has_color_lock,
     kind_pass_rates,
+    passes_ignoring,
     paired_bootstrap,
     pass_fail_rule,
     relative_cost,
@@ -314,7 +316,7 @@ def test_paper_tables_end_to_end(tmp_path):
     assert z3["efficiency"]["soft"]["cost_per_accepted_s"][0] < z3["efficiency"]["none"]["cost_per_accepted_s"][0]
     assert z3["steering"]["acceptance_vs_baseline"][0] > 0
     tables = (out / "tables.md").read_text()
-    assert "## 3. Efficiency" in tables and "plain_gligen" in tables
+    assert "## 4. Efficiency" in tables and "## 3. Colour" in tables and "plain_gligen" in tables
 
 
 def test_paper_tables_refuse_dev_test_overlap(tmp_path):
@@ -326,3 +328,15 @@ def test_paper_tables_refuse_dev_test_overlap(tmp_path):
     with pytest.raises(SystemExit):
         analyze_paper.main(["--dev-probe", str(path), "--dev-specs", specs, "--test-probe", str(path),
                             "--test-specs", specs, "--out", str(tmp_path / "o")])
+
+
+def test_colour_helpers_split_specs_and_drop_colour_checks():
+    assert has_color_lock(ImageSpec.model_validate({"objects": [{"id": "a", "label": "apple", "color": "red"}]}))
+    assert not has_color_lock(ImageSpec.model_validate(APPLE))
+    r = row("one", 0, 0.1, 0.9, False).model_copy(
+        update={"final_per_constraint": {"presence__a": True, "color__a": False}}
+    )
+    image = images_from_rows([r])[0]
+    assert not image.accepted
+    assert passes_ignoring(image, {"color"})
+    assert not passes_ignoring(image, set())

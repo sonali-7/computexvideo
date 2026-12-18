@@ -381,6 +381,24 @@ def kind_pass_rates(images: Sequence[Image]) -> dict[str, tuple[int, int]]:
     return {kind: (passed, total) for kind, (passed, total) in sorted(counts.items())}
 
 
+def has_color_lock(spec: ImageSpec) -> bool:
+    """Whether any object's colour is locked (an unset colour is open)."""
+    return any(obj.color for obj in spec.materialized_objects())
+
+
+def passes_ignoring(image: Image, kinds: Iterable[str]) -> bool:
+    """Whether the finished image passes every check whose kind is not in ``kinds``."""
+    skip = set(kinds)
+    return all(ok for key, ok in image.per_constraint.items() if property_kind(key) not in skip)
+
+
+def outcomes_where(images: Sequence[Image], accepted: Callable[[Image], bool]) -> list[Outcome]:
+    """Finished-image outcomes with acceptance redefined by ``accepted``."""
+    return [
+        Outcome(i.spec_id, i.bucket, i.seed, i.full_ms, accepted(i), accepted(i)) for i in images
+    ]
+
+
 def brier(probabilities: Sequence[float], labels: Sequence[bool]) -> float:
     return sum((p - float(y)) ** 2 for p, y in zip(probabilities, labels)) / len(labels)
 
@@ -405,10 +423,13 @@ __all__ = [
     "fit_rule",
     "fit_soft",
     "fraction_key",
+    "has_color_lock",
     "images_from_rows",
     "kind_pass_rates",
+    "outcomes_where",
     "paired_bootstrap",
     "pass_fail_rule",
+    "passes_ignoring",
     "relative_cost",
     "run_rule",
     "soft_rule",

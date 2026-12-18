@@ -9,10 +9,12 @@ Tables (``tables.md``, all numbers also in ``results.json``):
 
 1. Steering: acceptance of the finished image per arm, no abort.
 2. Constraint kinds each arm satisfies.
-3. Efficiency: compute seconds per accepted image for every arm x rule.
-4. Unsatisfiable specs: compute spent per request before giving up.
-5. P(save) calibration on test.
-6. Dev selection: the dev cost behind each chosen preview fraction.
+3. Colour: acceptance on specs with and without a locked colour, and how
+   much of the rejection is colour alone.
+4. Efficiency: compute seconds per accepted image for every arm x rule.
+5. Unsatisfiable specs: compute spent per request before giving up.
+6. P(save) calibration on test.
+7. Dev selection: the dev cost behind each chosen preview fraction.
 
 Usage:
     python -m scripts.analyze_paper --dev-probe runs/dev/probe.jsonl \\
@@ -48,8 +50,11 @@ from paper_eval import (
     cost_per_accepted_s,
     expected_attempts,
     images_from_rows,
+    has_color_lock,
     kind_pass_rates,
+    outcomes_where,
     paired_bootstrap,
+    passes_ignoring,
     relative_cost,
     run_rule,
     success_within_budget,
@@ -222,11 +227,51 @@ def analyze(args: argparse.Namespace) -> tuple[dict, str]:
         results["arms"][arm]["kinds"] = kinds_by_arm[arm]
     md.append("")
 
+    # 3. Colour.
+    colored = {s for s in {i.spec_id for i in test} if has_color_lock(specs[s])}
+    md += [
+        "## 3. Colour (finished images, no abort)",
+        "",
+        f"{len(colored)} of {len({i.spec_id for i in test})} satisfiable test specs lock at least "
+        "one colour. Z3 places boxes only; colour reaches the image through the caption and the "
+        "box phrases. \"Colour not checked\" re-scores the colour specs with their colour "
+        "checks dropped; \"rejected only for colour\" counts rejected images whose every other "
+        "check passes.",
+        "",
+        "| arm | specs with colour | specs without colour | colour specs, colour not checked "
+        "| rejected only for colour |",
+        "|---|---|---|---|---|",
+    ]
+    for arm in arms:
+        arm_test = [i for i in test if i.arm == arm]
+        with_color = [i for i in arm_test if i.spec_id in colored]
+        without = [i for i in arm_test if i.spec_id not in colored]
+        entry = {}
+        cells = []
+        for name, images, rule in (
+            ("with_color", with_color, lambda i: i.accepted),
+            ("without_color", without, lambda i: i.accepted),
+            ("with_color_unchecked", with_color, lambda i: passes_ignoring(i, {"color"})),
+        ):
+            if images:
+                est = bootstrap(outcomes_where(images, rule), acceptance, **kw)
+                entry[name] = est
+                cells.append(f"{_rate(*est)} ({len(images)})")
+            else:
+                cells.append("-")
+        rejected = [i for i in with_color if not i.accepted]
+        only_color = sum(passes_ignoring(i, {"color"}) for i in rejected)
+        entry["rejected_only_for_color"] = (only_color, len(rejected))
+        results["arms"][arm]["colour"] = entry
+        share = f"{only_color}/{len(rejected)} ({only_color / len(rejected):.0%})" if rejected else "-"
+        md.append(f"| {arm} | " + " | ".join(cells) + f" | {share} |")
+    md.append("")
+
     # 3. Efficiency.
     unit_ms = sum(i.full_ms for i in test) / len(test)
     results["budget_unit_s"] = unit_ms / 1000
     md += [
-        "## 3. Efficiency: compute seconds per accepted image (satisfiable test specs)",
+        "## 4. Efficiency: compute seconds per accepted image (satisfiable test specs)",
         "",
         "Compute = Z3 (CPU) + generation + preview decode and detector + final detector.",
         "Preview fraction, soft cutoff and P(save) threshold were chosen on dev.",
@@ -280,7 +325,7 @@ def analyze(args: argparse.Namespace) -> tuple[dict, str]:
 
     # 4. Unsatisfiable specs.
     md += [
-        f"## 4. Unsatisfiable specs: compute per request (resample up to {args.cap} attempts)",
+        f"## 5. Unsatisfiable specs: compute per request (resample up to {args.cap} attempts)",
         "",
         "| arm | specs | seconds per request | images the verifier accepted |",
         "|---|---|---|---|",
@@ -331,7 +376,7 @@ def analyze(args: argparse.Namespace) -> tuple[dict, str]:
 
     # 5. Calibration.
     md += [
-        "## 5. P(save) calibration on test (lower Brier is better)",
+        "## 6. P(save) calibration on test (lower Brier is better)",
         "",
         "| arm | preview at | images | accepted | Brier: P(save) | Brier: dev base rate |",
         "|---|---|---|---|---|---|",
@@ -358,7 +403,7 @@ def analyze(args: argparse.Namespace) -> tuple[dict, str]:
 
     # 6. Dev selection.
     md += [
-        "## 6. Dev selection (cost per accepted image on dev, seconds, by preview fraction)",
+        "## 7. Dev selection (cost per accepted image on dev, seconds, by preview fraction)",
         "",
     ]
     for arm, kinds in selection.items():
