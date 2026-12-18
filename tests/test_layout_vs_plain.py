@@ -173,6 +173,28 @@ def test_rows_round_trip_with_detections(tmp_path):
     assert json.loads(path.read_text().splitlines()[0])["detections"][0]["score"] == 0.9
 
 
+def test_ignoring_color_rescores_from_the_logged_checks():
+    from scripts.run_layout_vs_plain import drop_kinds
+
+    base = dict(method=METHOD_LAYOUT, spec_id="s", seed=0, device_name="cpu", sat=True, prompt="p", generated=True)
+    color_only = ComparisonRow(accepted=False, per_constraint={"presence__a": True, "color__a": False}, **base)
+    position = ComparisonRow(accepted=False, per_constraint={"color__a": False, "left_of__a__b": False}, **base)
+    errored = ComparisonRow(accepted=False, per_constraint={}, error="boom", **{**base, "generated": False})
+    rescored = drop_kinds([color_only, position, errored], ["color"])
+    assert [row.accepted for row in rescored] == [True, False, False]
+    assert all(not key.startswith("color__") for row in rescored for key in row.per_constraint)
+    assert color_only.accepted is False
+    assert "Rescored without color" in summarize([color_only], ["color"])
+
+
+def test_ignore_kinds_needs_summarize():
+    assert parse_args(["--out", "x", "--summarize", "--ignore-kinds", "color"]).ignore_kinds == ["color"]
+    with pytest.raises(SystemExit):
+        parse_args(["--out", "x", "--ignore-kinds", "color"])
+    with pytest.raises(SystemExit):
+        parse_args(["--out", "x", "--summarize", "--ignore-kinds", "hue"])
+
+
 def test_sign_test():
     assert sign_test_p(0, 0) is None
     assert sign_test_p(2, 0) == pytest.approx(0.5)
