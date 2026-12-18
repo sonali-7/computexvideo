@@ -18,9 +18,15 @@ Also: colour check pass rate by colour name, Z3 boxes vs no boxes on the
 colour version (does steering help colour land on the right object?), and
 compute per accepted image with and without colour.
 
-The specs are hand-picked, so intervals resample seeds within each spec
-(specs fixed) and keep the with/without pair of a seed together. They
-describe these specs, not specs in general.
+``--interval seeds`` (default, for a few hand-picked specs) resamples seeds
+within each spec, specs fixed: intervals describe these specs only.
+``--interval specs`` (for a held-out suite) resamples whole specs: intervals
+describe specs like these. Either way a seed's with/without pair stays
+together.
+
+The colour log may hold more than the ablation needs (for example the main
+test run, with every spec and a random-box arm): only specs in
+``--with-specs`` and arms present in the no-colour log are used.
 
 Usage:
     python -m scripts.analyze_color_ablation \\
@@ -44,7 +50,7 @@ if _SRC.is_dir() and str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from dsl import ImageSpec
-from paper_eval import Image, images_from_rows, passes_ignoring, seed_bootstrap
+from paper_eval import Image, group_bootstrap, images_from_rows, passes_ignoring, seed_bootstrap
 from probe import property_kind
 from scripts.run_probe import load_specs, read_rows
 
@@ -59,6 +65,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--without-specs", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--resamples", type=int, default=2000)
+    parser.add_argument(
+        "--interval",
+        choices=["seeds", "specs"],
+        default="seeds",
+        help="Resample seeds within fixed specs, or whole specs (held-out suite)",
+    )
     parser.add_argument("--device", default="cpu", choices=["cpu", "cuda"], help="Unused: CPU only")
     parser.add_argument("--seed", type=int, default=0, help="Bootstrap seed")
     return parser.parse_args(argv)
@@ -113,27 +125,40 @@ def analyze(args: argparse.Namespace) -> tuple[dict, str]:
     with_specs = dict(load_specs(args.with_specs))
     without_specs = dict(load_specs(args.without_specs))
     check_pairing(with_specs, without_specs)
-    with_images = {(i.arm, i.spec_id, i.seed): i for i in images_from_rows(read_rows(args.with_probe))}
     without_images = {
-        (i.arm, i.spec_id, i.seed): i for i in images_from_rows(read_rows(args.without_probe))
+        (i.arm, i.spec_id, i.seed): i
+        for i in images_from_rows(read_rows(args.without_probe))
+        if i.spec_id in without_specs
+    }
+    used_arms = {arm for arm, _, _ in without_images}
+    with_images = {
+        (i.arm, i.spec_id, i.seed): i
+        for i in images_from_rows(read_rows(args.with_probe))
+        if i.spec_id in with_specs and i.arm in used_arms
     }
     keys = sorted(set(with_images) & set(without_images))
     if not keys:
         raise SystemExit("the two logs share no (arm, spec, seed)")
     unpaired = len(set(with_images) ^ set(without_images))
     kw = dict(resamples=args.resamples, seed=args.seed)
+    resample = seed_bootstrap if args.interval == "seeds" else group_bootstrap
+    interval_text = (
+        "95% bootstrap over seeds within each spec, pairs kept together; they describe these "
+        "specs only."
+        if args.interval == "seeds"
+        else "95% bootstrap over specs, pairs kept together; they describe specs like these."
+    )
     arms = _arms(keys)
-    devices = sorted({r.device_name for r in read_rows(args.with_probe)})
+    devices = sorted({r.device_name for r in read_rows(args.with_probe) if r.spec_id in with_specs})
 
     results: dict = {"arms": {}, "unpaired_images": unpaired, "devices": devices}
     seeds_per_spec = len({k[2] for k in keys})
     md = [
         "# Colour ablation",
         "",
-        f"{len(with_specs)} specs ({', '.join(sorted(with_specs))}), each generated with and "
-        f"without its locked colours on the same seeds ({seeds_per_spec} seeds per spec and "
-        f"arm), device {', '.join(devices)}. Intervals: 95% bootstrap over seeds within each "
-        "spec, pairs kept together; they describe these specs only.",
+        f"{len(with_specs)} specs, each generated with and without its locked colours on the "
+        f"same seeds ({seeds_per_spec} seeds per spec and arm), device {', '.join(devices)}. "
+        f"Intervals: {interval_text}",
         "",
     ]
     if unpaired:
@@ -162,7 +187,7 @@ def analyze(args: argparse.Namespace) -> tuple[dict, str]:
             "cost_no_colour_s": lambda ps: _cost([wo for _, wo in ps]),
             "cost_colour_s": lambda ps: _cost([w for w, _ in ps]),
         }
-        entry = {name: seed_bootstrap(groups, fn, **kw) for name, fn in stats.items()}
+        entry = {name: resample(groups, fn, **kw) for name, fn in stats.items()}
         checks = [
             ok
             for w, _ in (p for ps in groups.values() for p in ps)
@@ -208,8 +233,8 @@ def analyze(args: argparse.Namespace) -> tuple[dict, str]:
             return _mean(checks)
 
         steer = {
-            "acceptance": seed_bootstrap(both, lambda ps: _mean(z.accepted - p.accepted for z, p in ps), **kw),
-            "colour_checks": seed_bootstrap(
+            "acceptance": resample(both, lambda ps: _mean(z.accepted - p.accepted for z, p in ps), **kw),
+            "colour_checks": resample(
                 both, lambda ps: _mean(color_share(z) - color_share(p) for z, p in ps), **kw
             ),
         }

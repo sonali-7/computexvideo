@@ -404,3 +404,55 @@ def test_colour_ablation_refuses_specs_that_differ_beyond_colour(tmp_path):
     with pytest.raises(SystemExit, match="spec ids differ"):
         analyze_color_ablation.check_pairing(with_specs, {})
     analyze_color_ablation.check_pairing(with_specs, {"s": ImageSpec.model_validate(SAT_SPEC)})
+
+
+def test_strip_colors_keeps_satisfiable_colour_specs_and_removes_only_colours(tmp_path):
+    from scripts import strip_colors
+    from scripts.analyze_color_ablation import check_pairing
+    from scripts.run_probe import load_specs
+
+    specs = write_specs(
+        tmp_path / "suite.json",
+        [
+            {"spec_id": "c", "bucket": "easy", "spec": COLOR_SPEC},
+            {"spec_id": "plain", "bucket": "easy", "spec": SAT_SPEC},
+            {"spec_id": "u", "bucket": "unsat", "spec": {**UNSAT_SPEC, "objects": COLOR_SPEC["objects"]}},
+        ],
+    )
+    assert strip_colors.main(["--specs", specs, "--out", str(tmp_path)]) == 0
+    with_specs = dict(load_specs(tmp_path / "suite_color.json"))
+    without_specs = dict(load_specs(tmp_path / "suite_nocolor.json"))
+    assert set(with_specs) == set(without_specs) == {"c"}
+    check_pairing(with_specs, without_specs)
+    assert json.loads((tmp_path / "suite_nocolor.json").read_text())[0]["bucket"] == "easy"
+
+
+def test_held_out_colour_ablation_reads_the_main_test_log(tmp_path):
+    from scripts import analyze_color_ablation
+
+    def dump(name, rows):
+        path = tmp_path / name
+        path.write_text("".join(r.model_dump_json() + "\n" for r in rows), encoding="utf-8")
+        return str(path)
+
+    ids = ("s1", "s2", "s3")
+    with_specs = write_specs(tmp_path / "with.json", [{"spec_id": s, "spec": COLOR_SPEC} for s in ids])
+    without_specs = write_specs(tmp_path / "without.json", [{"spec_id": s, "spec": SAT_SPEC} for s in ids])
+    main_log = []
+    for s in ids:
+        main_log += ablation_rows("z3_layout", s, colour=True, accepted_seeds={0, 1}, colour_ok_seeds={0})
+        main_log += ablation_rows("random_layout", s, colour=True, accepted_seeds=set(), colour_ok_seeds=set())
+    main_log += ablation_rows("z3_layout", "other_spec", colour=True, accepted_seeds=set(), colour_ok_seeds=set())
+    without_log = [r for s in ids for r in ablation_rows("z3_layout", s, colour=False, accepted_seeds={0, 1, 2}, colour_ok_seeds=set())]
+    out = tmp_path / "out"
+    assert analyze_color_ablation.main([
+        "--with-probe", dump("test.jsonl", main_log), "--with-specs", with_specs,
+        "--without-probe", dump("nocolor.jsonl", without_log), "--without-specs", without_specs,
+        "--out", str(out), "--resamples", "200", "--interval", "specs",
+    ]) == 0
+    results = json.loads((out / "color_ablation.json").read_text())
+    assert set(results["arms"]) == {"z3_layout"}  # the random arm and other spec are ignored
+    assert results["unpaired_images"] == 0
+    z3 = results["arms"]["z3_layout"]
+    assert z3["c_colour_checked"] == pytest.approx([0.25, 0.25, 0.25])  # identical specs: no spread
+    assert "bootstrap over specs" in (out / "color_ablation.md").read_text()

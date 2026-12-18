@@ -360,6 +360,27 @@ def seed_bootstrap(
     return (stat([item for i in ids for item in groups[i]]), *_percentile_interval(values, level))
 
 
+def group_bootstrap(
+    groups: Mapping[str, Sequence],
+    stat: Callable[[list], float],
+    *,
+    resamples: int = 2000,
+    seed: int = 0,
+    level: float = 0.95,
+) -> tuple[float, float, float]:
+    """(estimate, low, high) resampling whole groups (specs) with replacement.
+
+    The held-out counterpart of :func:`seed_bootstrap`: intervals then speak
+    for specs like these, not only for these specs.
+    """
+    ids = sorted(groups)
+    rng = random.Random(seed)
+    values = []
+    for _ in range(resamples):
+        values.append(stat([item for i in (rng.choice(ids) for _ in ids) for item in groups[i]]))
+    return (stat([item for i in ids for item in groups[i]]), *_percentile_interval(values, level))
+
+
 def paired_bootstrap(
     a: Sequence[Outcome],
     b: Sequence[Outcome],
@@ -447,6 +468,7 @@ __all__ = [
     "fit_rule",
     "fit_soft",
     "fraction_key",
+    "group_bootstrap",
     "has_color_lock",
     "images_from_rows",
     "kind_pass_rates",
