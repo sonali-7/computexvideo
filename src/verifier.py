@@ -184,8 +184,32 @@ def colors_match(expected: str, predicted: Optional[str]) -> bool:
     return _canon_color(expected) == _canon_color(predicted)
 
 
-def relation_holds(relation: Relation, subject: Sequence[float], target: Sequence[float]) -> bool:
-    """GenEval-style spatial check in image coordinates (y grows down)."""
+def relation_holds(
+    relation: Relation,
+    subject: Sequence[float],
+    target: Sequence[float],
+    *,
+    mode: str = "center",
+) -> bool:
+    """Spatial check in image coordinates (y grows down).
+
+    ``center`` is the GenEval test: the subject's center is on the named side
+    of the target's center, by any amount. ``past_edge`` requires that center
+    to clear the target's near edge, which is what ``left_of`` means to the
+    solver. ``inside`` and ``non_overlapping`` ignore ``mode``.
+    """
+    if mode not in {"center", "past_edge"}:
+        raise ValueError(f"relation mode must be 'center' or 'past_edge', got {mode!r}")
+    if mode == "past_edge":
+        cx, cy = _center(subject)
+        if relation is Relation.LEFT_OF:
+            return cx < target[0]
+        if relation is Relation.RIGHT_OF:
+            return cx > target[2]
+        if relation is Relation.ABOVE:
+            return cy < target[1]
+        if relation is Relation.BELOW:
+            return cy > target[3]
     if relation is Relation.LEFT_OF:
         return _center(subject)[0] < _center(target)[0]
     if relation is Relation.RIGHT_OF:
@@ -243,6 +267,8 @@ def _evaluate(
     constraints: list[SpatialConstraint],
     detections: list[Detection],
     assignment: dict[str, int],
+    *,
+    relation_mode: str = "center",
 ) -> dict[str, bool]:
     results: dict[str, bool] = {}
     for obj in objects:
@@ -276,6 +302,7 @@ def _evaluate(
             constraint.relation,
             detections[subject].box,
             detections[target].box,
+            mode=relation_mode,
         )
     return results
 
@@ -285,6 +312,8 @@ def _best_assignment(
     constraints: list[SpatialConstraint],
     detections: list[Detection],
     pools: list[list[int]],
+    *,
+    relation_mode: str = "center",
 ) -> tuple[dict[str, int], dict[str, bool]]:
     """Search injections. Stop at the first assignment that satisfies everything."""
     best_assignment: dict[str, int] = {}
@@ -293,7 +322,9 @@ def _best_assignment(
 
     def consider(current: dict[str, int]) -> bool:
         nonlocal best_assignment, best_results, best_rank
-        results = _evaluate(objects, constraints, detections, current)
+        results = _evaluate(
+            objects, constraints, detections, current, relation_mode=relation_mode
+        )
         rank = (
             sum(1 for ok in results.values() if ok),
             sum(detections[index].score for index in current.values()),
@@ -323,7 +354,9 @@ def _best_assignment(
 
     rec(0, set(), {})
     if best_results is None:
-        best_results = _evaluate(objects, constraints, detections, {})
+        best_results = _evaluate(
+            objects, constraints, detections, {}, relation_mode=relation_mode
+        )
     return best_assignment, best_results
 
 
@@ -346,11 +379,15 @@ def _iou(left: Sequence[float], right: Sequence[float]) -> float:
 def class_nms(
     detections: Sequence[Detection],
     iou_threshold: float = NMS_IOU_THRESHOLD,
+    nest_coverage: Optional[float] = None,
 ) -> list[Detection]:
     """Keep the highest-scoring box in each same-class cluster.
 
     A lower-scoring box is dropped when its IoU with an already kept box of
     the same normalized label is strictly greater than ``iou_threshold``.
+    With ``nest_coverage``, a lower-scoring box is also dropped when it is the
+    smaller box and at least that share of it lies inside a kept box. A larger
+    box is never dropped for containing a smaller one.
     """
     grouped: dict[str, list[tuple[int, Detection]]] = {}
     for index, detection in enumerate(detections):
@@ -360,6 +397,12 @@ def class_nms(
         kept_boxes: list[list[float]] = []
         for index, detection in sorted(group, key=lambda item: item[1].score, reverse=True):
             if any(_iou(detection.box, box) > iou_threshold for box in kept_boxes):
+                continue
+            if nest_coverage is not None and any(
+                _area(detection.box) <= _area(box)
+                and _overlap_fraction(detection.box, box) >= nest_coverage
+                for box in kept_boxes
+            ):
                 continue
             kept_boxes.append(detection.box)
             keep.append(index)
@@ -371,6 +414,9 @@ def verify_detections(
     spec: ImageSpec,
     *,
     score_threshold: float = 0.35,
+    count_score_threshold: Optional[float] = None,
+    nest_coverage: Optional[float] = None,
+    relation_mode: str = "center",
 ) -> VerificationResult:
     """Score locked properties against an injective detection assignment.
 
@@ -380,6 +426,13 @@ def verify_detections(
     0.5 are suppressed. Open properties (unset color, unset size,
     ``open_prompt``) are omitted from ``per_constraint``. Exact cardinality
     is recorded only for labels in ``spec.locked_counts``.
+
+    ``count_score_threshold``, when higher than ``score_threshold``, is the
+    cutoff for that cardinality only. Presence still uses the weaker boxes.
+    ``nest_coverage`` also merges a lower-scoring box that sits inside a
+    kept box of the same label. ``relation_mode="past_edge"`` requires a
+    directional center to clear the other box's near edge. The defaults
+    reproduce the original checker.
     """
     started = time.perf_counter()
     if not isinstance(spec, ImageSpec):
@@ -390,7 +443,8 @@ def verify_detections(
             _coerce(item)
             for item in detections
             if _coerce(item).score >= score_threshold
-        ]
+        ],
+        nest_coverage=nest_coverage,
     )
     pools = [
         [index for index, detection in enumerate(eligible) if _labels_match(obj, detection)]
@@ -401,8 +455,11 @@ def verify_detections(
         spec.constraints,
         eligible,
         pools,
+        relation_mode=relation_mode,
     )
-    per_constraint.update(_exact_count_results(spec, eligible))
+    count_cutoff = score_threshold if count_score_threshold is None else count_score_threshold
+    counted = [detection for detection in eligible if detection.score >= count_cutoff]
+    per_constraint.update(_exact_count_results(spec, counted))
     matched = {
         object_id: [float(value) for value in eligible[index].box]
         for object_id, index in assignment.items()

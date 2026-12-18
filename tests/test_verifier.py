@@ -6,9 +6,9 @@ import sys
 
 import pytest
 
-from dsl import CountConstraint, ImageSpec, ObjectSpec, SpatialConstraint
+from dsl import CountConstraint, ImageSpec, ObjectSpec, Relation, SpatialConstraint
 from solver import solve
-from verifier import Detection, GroundingVerifier, verify_detections
+from verifier import Detection, GroundingVerifier, relation_holds, verify_detections
 
 
 def _scene_two() -> ImageSpec:
@@ -237,6 +237,46 @@ def test_unlocked_count_stays_existential():
     result = verify_detections(_five_apples(), spec)
     assert result.accepted is True
     assert "exact_count__apple" not in result.per_constraint
+
+
+def test_past_edge_rejects_a_center_that_only_barely_clears():
+    """Side by side, plant center 0.025 below the book's center, still inside the book."""
+    book = [0.2, 0.2, 0.6, 0.6]
+    plant = [0.55, 0.25, 0.9, 0.6]
+    assert relation_holds(Relation.BELOW, plant, book) is True
+    assert relation_holds(Relation.BELOW, plant, book, mode="past_edge") is False
+    clearly_below = [0.2, 0.7, 0.5, 0.95]
+    assert relation_holds(Relation.BELOW, clearly_below, book, mode="past_edge") is True
+
+
+def test_nested_fragment_is_one_object_when_asked():
+    spec = ImageSpec(
+        objects=[ObjectSpec(id="apple", label="apple")],
+        locked_counts={"apple": 1},
+    )
+    whole = Detection(label="apple", score=0.9, box=[0.1, 0.1, 0.6, 0.6], predicted_color=None)
+    fragment = Detection(label="apple", score=0.6, box=[0.15, 0.15, 0.35, 0.35], predicted_color=None)
+    kept = verify_detections([whole, fragment], spec)
+    assert kept.per_constraint["exact_count__apple"] is False
+    merged = verify_detections([whole, fragment], spec, nest_coverage=0.8)
+    assert merged.per_constraint["exact_count__apple"] is True
+    assert len(merged.detections) == 1
+
+
+def test_count_cutoff_ignores_a_weak_extra_box():
+    spec = ImageSpec(
+        counts=[CountConstraint(label="apple", count=2, id_prefix="apple")],
+        locked_counts={"apple": 2},
+    )
+    boxes = [
+        Detection(label="apple", score=0.9, box=[0.0, 0.0, 0.2, 0.2], predicted_color=None),
+        Detection(label="apple", score=0.8, box=[0.5, 0.5, 0.7, 0.7], predicted_color=None),
+        Detection(label="apple", score=0.4, box=[0.8, 0.0, 0.95, 0.15], predicted_color=None),
+    ]
+    assert verify_detections(boxes, spec).per_constraint["exact_count__apple"] is False
+    stricter = verify_detections(boxes, spec, count_score_threshold=0.5)
+    assert stricter.per_constraint["exact_count__apple"] is True
+    assert stricter.per_constraint["presence__apple_1"] is True
 
 
 def test_class_nms_collapses_one_double_detected_lamp():

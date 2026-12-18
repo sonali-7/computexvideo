@@ -334,8 +334,23 @@ def _pairs(
     return counts[0], counts[1], counts[2], counts[3]
 
 
-def summarize(rows: list[ComparisonRow]) -> str:
+def drop_kinds(rows: list[ComparisonRow], kinds: Iterable[str]) -> list[ComparisonRow]:
+    """Rescore without some property kinds. No regeneration: the verdict is just
+    every remaining check passing, so it is exact from the logged checks."""
+    kinds = set(kinds)
+    if not kinds:
+        return list(rows)
+    rescored = []
+    for row in rows:
+        kept = {k: v for k, v in row.per_constraint.items() if property_kind(k) not in kinds}
+        accepted = row.generated and row.error is None and all(kept.values())
+        rescored.append(row.model_copy(update={"per_constraint": kept, "accepted": accepted}))
+    return rescored
+
+
+def summarize(rows: list[ComparisonRow], ignored_kinds: Sequence[str] = ()) -> str:
     """Markdown report: cost, acceptance, overlap, paired tests, property kinds."""
+    rows = drop_kinds(rows, ignored_kinds)
     styles = [style for style in PROMPT_STYLES if any(row.prompt_style == style for row in rows)]
     methods = [method for method in METHODS if any(row.method == method for row in rows)]
     spec_ids = list(dict.fromkeys(row.spec_id for row in rows))
@@ -358,6 +373,11 @@ def summarize(rows: list[ComparisonRow]) -> str:
     ]
     if errors:
         lines.append(f"**{errors} cells errored** and count as not accepted; see `errors.log`.")
+    if ignored_kinds:
+        lines.append(
+            f"**Rescored without {', '.join(sorted(ignored_kinds))} checks.** "
+            "An image is accepted when every other locked check passes."
+        )
     lines.append("")
 
     lines += [
@@ -618,6 +638,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Rewrite summary.md from comparison.jsonl without loading a model",
     )
+    parser.add_argument(
+        "--ignore-kinds",
+        default="",
+        help=f"With --summarize: comma-separated property kinds to drop from the verdict, from {KINDS}. "
+        "Writes summary_without_<kinds>.md and leaves summary.md alone.",
+    )
     args = parser.parse_args(argv)
     if args.num_seeds < 1:
         parser.error("--num-seeds must be at least 1")
@@ -631,6 +657,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     bad = [s for s in args.prompt_styles if s not in PROMPT_STYLES]
     if bad or not args.prompt_styles:
         parser.error(f"--prompt-styles must be drawn from {PROMPT_STYLES}, got {bad or 'nothing'}")
+    args.ignore_kinds = [k.strip() for k in args.ignore_kinds.split(",") if k.strip()]
+    unknown_kinds = [k for k in args.ignore_kinds if k not in KINDS]
+    if unknown_kinds:
+        parser.error(f"--ignore-kinds must be drawn from {KINDS}, got {unknown_kinds}")
+    if args.ignore_kinds and not args.summarize:
+        parser.error("--ignore-kinds only applies with --summarize")
     return args
 
 
@@ -640,8 +672,13 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     jsonl_path = out / "comparison.jsonl"
     if args.summarize:
-        summary = summarize(read_rows(jsonl_path))
-        (out / "summary.md").write_text(summary, encoding="utf-8")
+        summary = summarize(read_rows(jsonl_path), args.ignore_kinds)
+        name = (
+            f"summary_without_{'_'.join(sorted(args.ignore_kinds))}.md"
+            if args.ignore_kinds
+            else "summary.md"
+        )
+        (out / name).write_text(summary, encoding="utf-8")
         print(summary)
         return 0
 
@@ -701,6 +738,11 @@ def main(argv: list[str] | None = None) -> int:
             return
         panel = out / f"{entry.spec_id}_{style}_seed{seed}.png"
         save_panel(panel, title=f"{entry.spec_id} | {style} | seed {seed}", layout=solved, cell=cell)
+        raw_dir = out / "images"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        for method, (_row, image) in cell.items():
+            if image is not None:
+                image.save(raw_dir / f"{entry.spec_id}_{style}_seed{seed}_{method}.png")
 
     rows = run_comparison(
         entries,
