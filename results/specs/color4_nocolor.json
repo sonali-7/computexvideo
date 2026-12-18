@@ -1,0 +1,120 @@
+[
+  {
+    "spec_id": "color_attribution",
+    "spec": {
+      "objects": [
+        {
+          "id": "apple",
+          "label": "apple"
+        },
+        {
+          "id": "bowl",
+          "label": "bowl"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "left_of",
+          "subject": "apple",
+          "target": "bowl"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "a studio photo"
+    }
+  },
+  {
+    "spec_id": "easy_002_pair_colored",
+    "spec": {
+      "objects": [
+        {
+          "id": "plant",
+          "label": "plant"
+        },
+        {
+          "id": "lamp",
+          "label": "lamp"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "plant",
+          "target": "lamp"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom, soft morning light"
+    }
+  },
+  {
+    "spec_id": "easy_010_pair_colored",
+    "spec": {
+      "objects": [
+        {
+          "id": "lamp",
+          "label": "lamp"
+        },
+        {
+          "id": "chair",
+          "label": "chair"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "below",
+          "subject": "chair",
+          "target": "lamp"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom, overcast day"
+    }
+  },
+  {
+    "spec_id": "hard_008_colored_scene",
+    "spec": {
+      "objects": [
+        {
+          "id": "bed",
+          "label": "bed"
+        },
+        {
+          "id": "clock",
+          "label": "clock"
+        },
+        {
+          "id": "book",
+          "label": "book"
+        },
+        {
+          "id": "backpack",
+          "label": "backpack"
+        }
+      ],
+      "counts": [],
+      "constraints": [
+        {
+          "relation": "above",
+          "subject": "book",
+          "target": "backpack"
+        },
+        {
+          "relation": "right_of",
+          "subject": "backpack",
+          "target": "bed"
+        },
+        {
+          "relation": "below",
+          "subject": "book",
+          "target": "clock"
+        }
+      ],
+      "locked_counts": {},
+      "open_prompt": "in a bedroom"
+    }
+  }
+]

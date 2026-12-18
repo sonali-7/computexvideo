@@ -202,6 +202,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Python 3.10 with scallopy, e.g. .venv-scallop/bin/python",
     )
+    parser.add_argument(
+        "--arm",
+        default=None,
+        help="Conditioning arm to replay; required when the probe log holds more than one",
+    )
     parser.add_argument("--device", default="cpu", choices=["cpu", "cuda"], help="Unused: CPU only")
     parser.add_argument("--seed", type=int, default=0, help="Unused: the replay is deterministic")
     return parser.parse_args(argv)
@@ -210,6 +215,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     rows, specs = read_rows(args.probe), dict(load_specs(args.specs))
+    arms = sorted({row.arm for row in rows})
+    if args.arm is None and len(arms) > 1:
+        raise SystemExit(f"{args.probe} holds arms {arms}; pick one with --arm")
+    if args.arm is not None:
+        rows = [row for row in rows if row.arm == args.arm]
+        if not rows:
+            raise SystemExit(f"no rows for arm {args.arm!r}; the log holds {arms}")
+    # Unsatisfiable specs have nothing to accept; they are not abort-rule data.
+    rows = [row for row in rows if row.bucket != "unsat"]
     results = compare(rows, specs, args.scallop_python)
     checks = calibration(rows, specs)
     out = Path(args.out)

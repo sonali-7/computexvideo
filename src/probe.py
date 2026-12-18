@@ -212,6 +212,11 @@ class ProbeRow(BaseModel):
     detection_floor: Optional[float] = None
     probe_detections: Optional[list[Detection]] = None
     final_detections: Optional[list[Detection]] = None
+    # Conditioning that produced the image (see ``scripts/run_probe.py``).
+    # Rows from before arms existed were all Z3 layouts.
+    arm: str = "z3_layout"
+    # ``easy`` / ``hard`` / ``unsat`` from the spec file, when it has one.
+    bucket: Optional[str] = None
 
 
 class Agreement(BaseModel):
