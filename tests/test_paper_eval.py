@@ -340,3 +340,67 @@ def test_colour_helpers_split_specs_and_drop_colour_checks():
     assert not image.accepted
     assert passes_ignoring(image, {"color"})
     assert not passes_ignoring(image, set())
+
+
+COLOR_SPEC = {
+    "objects": [{"id": "a", "label": "apple", "color": "red"}, {"id": "b", "label": "banana", "color": "yellow"}],
+    "constraints": [{"relation": "left_of", "subject": "a", "target": "b"}],
+}
+
+
+def ablation_rows(arm, spec_id, *, colour, accepted_seeds, colour_ok_seeds, seeds=range(4)):
+    rows = []
+    for seed in seeds:
+        checks = {"presence__a": True, "left_of__a__b": seed in accepted_seeds}
+        if colour:
+            checks["color__a"] = seed in colour_ok_seeds
+            checks["color__b"] = True
+        r = row(spec_id, seed, 0.1, 0.5, all(checks.values()), arm=arm)
+        rows.append(r.model_copy(update={"final_per_constraint": checks}))
+    return rows
+
+
+def test_colour_ablation_separates_layout_cost_from_colour_binding(tmp_path):
+    from scripts import analyze_color_ablation
+
+    def dump(name, rows):
+        path = tmp_path / name
+        path.write_text("".join(r.model_dump_json() + "\n" for r in rows), encoding="utf-8")
+        return str(path)
+
+    with_specs = write_specs(tmp_path / "with.json", [{"spec_id": "s", "spec": COLOR_SPEC}])
+    without_specs = write_specs(tmp_path / "without.json", [{"spec_id": "s", "spec": SAT_SPEC}])
+    # Without colour, 3 of 4 seeds pass the layout. With colour words, 2 of 4 do,
+    # and only seed 0 also gets the colour right.
+    with_rows = ablation_rows("z3_layout", "s", colour=True, accepted_seeds={0, 1}, colour_ok_seeds={0})
+    with_rows += ablation_rows("plain_gligen", "s", colour=True, accepted_seeds={0}, colour_ok_seeds=set())
+    without_rows = ablation_rows("z3_layout", "s", colour=False, accepted_seeds={0, 1, 2}, colour_ok_seeds=set())
+    without_rows += ablation_rows("plain_gligen", "s", colour=False, accepted_seeds={0}, colour_ok_seeds=set())
+    out = tmp_path / "out"
+    code = analyze_color_ablation.main([
+        "--with-probe", dump("with.jsonl", with_rows), "--with-specs", with_specs,
+        "--without-probe", dump("without.jsonl", without_rows), "--without-specs", without_specs,
+        "--out", str(out), "--resamples", "200",
+    ])
+    assert code == 0
+    z3 = json.loads((out / "color_ablation.json").read_text())["arms"]["z3_layout"]
+    assert z3["a_no_colour"][0] == pytest.approx(0.75)
+    assert z3["b_colour_unchecked"][0] == pytest.approx(0.5)
+    assert z3["c_colour_checked"][0] == pytest.approx(0.25)
+    assert z3["b_minus_a"][0] == pytest.approx(-0.25)
+    assert z3["c_minus_b"][0] == pytest.approx(-0.25)
+    assert z3["colour_checks"] == [5, 8]
+    tables = (out / "color_ablation.md").read_text()
+    assert "| red |" in tables and "Steering on the colour version" in tables
+
+
+def test_colour_ablation_refuses_specs_that_differ_beyond_colour(tmp_path):
+    from scripts import analyze_color_ablation
+
+    other = {**SAT_SPEC, "constraints": [{"relation": "right_of", "subject": "a", "target": "b"}]}
+    with_specs = {"s": ImageSpec.model_validate(COLOR_SPEC)}
+    with pytest.raises(SystemExit, match="more than its colours"):
+        analyze_color_ablation.check_pairing(with_specs, {"s": ImageSpec.model_validate(other)})
+    with pytest.raises(SystemExit, match="spec ids differ"):
+        analyze_color_ablation.check_pairing(with_specs, {})
+    analyze_color_ablation.check_pairing(with_specs, {"s": ImageSpec.model_validate(SAT_SPEC)})

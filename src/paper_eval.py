@@ -336,6 +336,30 @@ def bootstrap(
     return (stat(outcomes), *_percentile_interval(values, level))
 
 
+def seed_bootstrap(
+    groups: Mapping[str, Sequence],
+    stat: Callable[[list], float],
+    *,
+    resamples: int = 2000,
+    seed: int = 0,
+    level: float = 0.95,
+) -> tuple[float, float, float]:
+    """(estimate, low, high) resampling items within each group, groups fixed.
+
+    For a few hand-picked specs: inference is about these specs, so specs are
+    kept and their seeds are resampled. Items can be tuples (for example a
+    with-colour and a without-colour image of one seed), which keeps pairs
+    together.
+    """
+    ids = sorted(groups)
+    rng = random.Random(seed)
+    values = []
+    for _ in range(resamples):
+        sample = [item for i in ids for item in (rng.choice(groups[i]) for _ in groups[i])]
+        values.append(stat(sample))
+    return (stat([item for i in ids for item in groups[i]]), *_percentile_interval(values, level))
+
+
 def paired_bootstrap(
     a: Sequence[Outcome],
     b: Sequence[Outcome],
@@ -432,6 +456,7 @@ __all__ = [
     "passes_ignoring",
     "relative_cost",
     "run_rule",
+    "seed_bootstrap",
     "soft_rule",
     "soft_score",
     "success_within",
