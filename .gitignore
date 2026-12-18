@@ -2,6 +2,7 @@ __pycache__/
 docs/
 *.py[cod]
 *.egg-info/
+.venv-scallop/
 
 # .env
 # .env.local
