@@ -379,13 +379,14 @@ def generate_plain(
     pipe: Any = None,
     model_id: str = DEFAULT_GLIGEN_MODEL,
     prompt_style: str = "objects",
-) -> tuple[Image.Image, float]:
+    probe: Optional[X0Capture] = None,
+) -> tuple[Optional[Image.Image], float]:
     """Sample from the GLIGEN checkpoint with the caption only.
 
     Same weights, seed, and caption as :func:`generate`. Grounding is off for
     every denoising step (``PLAIN_GLIGEN_BETA``). This is not
     :func:`generate_prompt_only`, which loads a different Stable Diffusion
-    checkpoint.
+    checkpoint. ``probe`` works as in :func:`generate`.
     """
     conditioning = build_plain_gligen_conditioning(spec, prompt_style)
     torch = _torch()
@@ -402,8 +403,14 @@ def generate_plain(
         callback_on_step_end_tensor_inputs=None,
     )
 
-    def _run() -> Image.Image:
-        return pipeline(**kwargs).images[0]
+    def _run() -> Optional[Image.Image]:
+        if probe is None:
+            return pipeline(**kwargs).images[0]
+        try:
+            with probe.attach(pipeline.scheduler):
+                return pipeline(**kwargs).images[0]
+        except StopDenoising:
+            return None
 
     return elapsed_ms(device, _run)
 

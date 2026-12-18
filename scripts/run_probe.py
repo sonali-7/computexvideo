@@ -18,8 +18,27 @@ Usage (GPU):
 Re-summarize a finished run on a laptop (no GPU, no model loading):
     python -m scripts.run_probe --out runs/probe --summarize runs/probe/probe.jsonl
 
-``--specs`` takes a JSON list of ``{"spec_id": str, "spec": <ImageSpec>}``.
-Without it, the satisfiable cases from ``run_e2e`` are used. Probe verdicts
+Arms (``--arms``) choose the conditioning, all on the same GLIGEN checkpoint,
+caption and seed, so they differ only in steering:
+
+``z3_layout``      Z3 solves the spec and GLIGEN is grounded on the boxes.
+                   Unsatisfiable specs are logged to ``z3.jsonl`` and never
+                   generated.
+``random_layout``  Grounded on random boxes that ignore the spec
+                   (``baselines.random_layout``). Generates on every spec.
+``plain_gligen``   Grounding off: no steering. Generates on every spec.
+
+``--skip-unsat`` drops specs Z3 finds unsatisfiable for every arm (for a run
+that only tunes abort rules). Every Z3 call made for the ``z3_layout`` arm is
+logged to ``z3.jsonl`` with its time and unsat core.
+
+Runs resume: an (arm, spec, seed) already in ``probe.jsonl`` (or, for an
+unsatisfiable spec, in ``z3.jsonl``) is skipped, so re-running a cell after a
+disconnect neither repeats work nor duplicates rows.
+
+``--specs`` takes a JSON list of ``{"spec_id": str, "spec": <ImageSpec>}``,
+optionally with ``"bucket"``. Without it, the satisfiable cases from
+``run_e2e`` are used. Probe verdicts
 are compared with the *final detector verdict*, not with ground truth, so
 detector error is shared by both sides; spot-check a sample by eye.
 """
@@ -31,6 +50,7 @@ import json
 import sys
 import traceback
 from pathlib import Path
+from typing import Optional
 
 _SRC = Path(__file__).resolve().parents[1] / "src"
 if _SRC.is_dir() and str(_SRC) not in sys.path:
@@ -56,6 +76,17 @@ def parse_fractions(text: str) -> tuple[float, ...]:
         if not 0 < value <= 1:
             raise argparse.ArgumentTypeError(f"fraction {value} is outside (0, 1]")
     return values
+
+
+ARMS = ("z3_layout", "random_layout", "plain_gligen")
+
+
+def parse_arms(text: str) -> tuple[str, ...]:
+    names = tuple(part.strip() for part in text.split(",") if part.strip())
+    unknown = [name for name in names if name not in ARMS]
+    if unknown or not names:
+        raise argparse.ArgumentTypeError(f"arms must be from {', '.join(ARMS)}; got {text!r}")
+    return names
 
 
 def parse_floor(text: str) -> float:
@@ -86,6 +117,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Log detections with at least this score, for re-scoring at other cutoffs",
     )
     parser.add_argument("--specs", default=None, help="JSON file of {spec_id, spec} entries")
+    parser.add_argument(
+        "--arms",
+        type=parse_arms,
+        default=("z3_layout",),
+        help=f"Comma-separated conditioning arms from {', '.join(ARMS)}",
+    )
+    parser.add_argument(
+        "--skip-unsat", action="store_true", help="Skip specs Z3 finds unsatisfiable, for every arm"
+    )
     parser.add_argument("--save-images", action="store_true", help="Write a probe strip PNG per image")
     parser.add_argument(
         "--summarize",
@@ -110,6 +150,28 @@ def load_specs(path: str | Path) -> list[tuple[str, ImageSpec]]:
     return specs
 
 
+def load_buckets(path: str | Path) -> dict[str, Optional[str]]:
+    """``spec_id -> bucket`` (``None`` when the entry has none)."""
+    entries = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {str(entry["spec_id"]): entry.get("bucket") for entry in entries}
+
+
+def done_keys(out: Path) -> set[tuple[str, str, int]]:
+    """(arm, spec_id, seed) already finished in this output directory."""
+    done: set[tuple[str, str, int]] = set()
+    jsonl_path = out / "probe.jsonl"
+    if jsonl_path.exists():
+        done |= {(row.arm, row.spec_id, row.seed) for row in read_rows(jsonl_path)}
+    z3_path = out / "z3.jsonl"
+    if z3_path.exists():
+        for line in z3_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                record = json.loads(line)
+                if not record["sat"]:
+                    done.add(("z3_layout", record["spec_id"], record["seed"]))
+    return done
+
+
 def read_rows(path: str | Path) -> list[ProbeRow]:
     rows: list[ProbeRow] = []
     with Path(path).open(encoding="utf-8") as handle:
@@ -123,10 +185,10 @@ def _fmt(value: float | None) -> str:
     return "-" if value is None else f"{value:.2f}"
 
 
-def write_summary(out: Path, rows: list[ProbeRow]) -> list[Agreement]:
-    """Write ``summary.json`` and a Markdown table; return the agreements."""
+def write_summary(out: Path, rows: list[ProbeRow], name: str = "summary") -> list[Agreement]:
+    """Write ``<name>.json`` and ``<name>.md``; return the agreements."""
     agreements = summarize_agreement(rows)
-    (out / "summary.json").write_text(
+    (out / f"{name}.json").write_text(
         json.dumps([item.model_dump() for item in agreements], indent=2) + "\n",
         encoding="utf-8",
     )
@@ -145,7 +207,7 @@ def write_summary(out: Path, rows: list[ProbeRow]) -> list[Agreement]:
             f"| {item.fraction:.2f} | {item.kind} | {item.n} | {_fmt(item.accuracy)} "
             f"| {_fmt(item.fail_recall)} | {_fmt(item.false_abort_rate)} |"
         )
-    (out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / f"{name}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return agreements
 
 
@@ -177,7 +239,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # GPU-side imports stay below the summarize path so a laptop can re-summarize.
-    from generator import generate, load_gligen_pipeline
+    from baselines import random_layout
+    from generator import generate, generate_plain, load_gligen_pipeline
     from metrics import elapsed_ms, resolve_device_name
     from probe import decode_x0
     from scripts.run_e2e import SMOKE_CASES, _cuda_unavailable_message, _warmup
@@ -193,8 +256,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.specs:
         specs = load_specs(args.specs)
+        buckets = load_buckets(args.specs)
     else:
         specs = [(case.spec_id, case.spec) for case in SMOKE_CASES if case.expect_sat]
+        buckets = {}
     pipe = load_gligen_pipeline(args.device)
     # PNDM (the GLIGEN checkpoint's scheduler) makes num_steps + 1 calls.
     calls = scheduled_calls(pipe.scheduler, args.num_steps)
@@ -207,82 +272,126 @@ def main(argv: list[str] | None = None) -> int:
     _warmup(pipe, verifier, args.device)
 
     jsonl_path = out / "probe.jsonl"
-    all_rows: list[ProbeRow] = []
+    z3_path = out / "z3.jsonl"
+    done = done_keys(out)
+    if done:
+        print(f"resuming: {len(done)} (arm, spec, seed) already done in {out}")
+    new_rows = 0
     for spec_id, spec in specs:
+        bucket = buckets.get(spec_id)
         for seed in range(args.seed, args.seed + args.num_seeds):
-            label = f"{spec_id} seed={seed}"
-            solved = solve(spec, seed=seed)
-            if not solved.sat:
-                print(f"{label}: unsat, skipped ({solved.unsat_core})")
-                continue
-            capture = X0Capture(steps)
-            try:
-                image, gen_ms = generate(
-                    spec,
-                    solved,
-                    device=args.device,
-                    seed=seed,
-                    num_inference_steps=args.num_steps,
-                    pipe=pipe,
-                    probe=capture,
-                )
-                if capture.calls != calls:
-                    raise RuntimeError(
-                        f"scheduler.step ran {capture.calls} times, expected {calls} "
-                        f"for {args.num_steps} steps; step indices would be misaligned"
-                    )
-                final = verifier.verify(image, spec)
-                floor = args.detection_floor
-                final_detections = verifier.detect(image, spec, score_floor=floor)
-                rows: list[ProbeRow] = []
-                frames: list[tuple[str, object]] = []
-                for step in steps:
-                    x0 = capture.captured[step]
-                    frame, decode_ms = elapsed_ms(args.device, lambda x0=x0: decode_x0(pipe, x0))
-                    probed = verifier.verify(frame, spec)
-                    frames.append((f"{(step + 1) / calls:.0%}", frame))
-                    rows.append(
-                        ProbeRow(
-                            spec_id=spec_id,
-                            seed=seed,
-                            device_name=device_name,
-                            step=step,
-                            num_steps=calls,
-                            fraction=(step + 1) / calls,
-                            timestep=capture.timesteps[step],
-                            z3_time_ms=solved.solve_time_ms,
-                            gen_time_ms=gen_ms,
-                            final_verify_time_ms=final.verify_time_ms,
-                            probe_decode_ms=decode_ms,
-                            probe_verify_ms=probed.verify_time_ms,
-                            probe_accepted=probed.accepted,
-                            final_accepted=final.accepted,
-                            probe_per_constraint=probed.per_constraint,
-                            final_per_constraint=final.per_constraint,
-                            detection_floor=floor,
-                            probe_detections=verifier.detect(frame, spec, score_floor=floor),
-                            final_detections=final_detections,
+            # Arms interleave per seed, so a run cut short stays paired.
+            solved = None
+            for arm in args.arms:
+                if (arm, spec_id, seed) in done:
+                    continue
+                label = f"{arm} {spec_id} seed={seed}"
+                if arm == "z3_layout" or args.skip_unsat:
+                    if solved is None:
+                        solved = solve(spec, seed=seed)
+                    if arm == "z3_layout":
+                        with z3_path.open("a", encoding="utf-8") as handle:
+                            handle.write(
+                                json.dumps(
+                                    {
+                                        "spec_id": spec_id,
+                                        "bucket": bucket,
+                                        "seed": seed,
+                                        "device_name": device_name,
+                                        "sat": solved.sat,
+                                        "unsat_core": solved.unsat_core,
+                                        "solve_time_ms": solved.solve_time_ms,
+                                    }
+                                )
+                                + "\n"
+                            )
+                    if not solved.sat:
+                        print(f"{label}: unsat, not generated ({solved.unsat_core})")
+                        continue
+                capture = X0Capture(steps)
+                try:
+                    if arm == "z3_layout":
+                        z3_ms = solved.solve_time_ms
+                        image, gen_ms = generate(
+                            spec, solved, device=args.device, seed=seed,
+                            num_inference_steps=args.num_steps, pipe=pipe, probe=capture,
                         )
+                    elif arm == "random_layout":
+                        z3_ms = 0.0
+                        image, gen_ms = generate(
+                            spec, random_layout(spec, seed), device=args.device, seed=seed,
+                            num_inference_steps=args.num_steps, pipe=pipe, probe=capture,
+                        )
+                    else:
+                        z3_ms = 0.0
+                        image, gen_ms = generate_plain(
+                            spec, device=args.device, seed=seed,
+                            num_inference_steps=args.num_steps, pipe=pipe, probe=capture,
+                        )
+                    if capture.calls != calls:
+                        raise RuntimeError(
+                            f"scheduler.step ran {capture.calls} times, expected {calls} "
+                            f"for {args.num_steps} steps; step indices would be misaligned"
+                        )
+                    final = verifier.verify(image, spec)
+                    floor = args.detection_floor
+                    final_detections = verifier.detect(image, spec, score_floor=floor)
+                    rows: list[ProbeRow] = []
+                    frames: list[tuple[str, object]] = []
+                    for step in steps:
+                        x0 = capture.captured[step]
+                        frame, decode_ms = elapsed_ms(args.device, lambda x0=x0: decode_x0(pipe, x0))
+                        probed = verifier.verify(frame, spec)
+                        frames.append((f"{(step + 1) / calls:.0%}", frame))
+                        rows.append(
+                            ProbeRow(
+                                spec_id=spec_id,
+                                seed=seed,
+                                device_name=device_name,
+                                step=step,
+                                num_steps=calls,
+                                fraction=(step + 1) / calls,
+                                timestep=capture.timesteps[step],
+                                z3_time_ms=z3_ms,
+                                gen_time_ms=gen_ms,
+                                final_verify_time_ms=final.verify_time_ms,
+                                probe_decode_ms=decode_ms,
+                                probe_verify_ms=probed.verify_time_ms,
+                                probe_accepted=probed.accepted,
+                                final_accepted=final.accepted,
+                                probe_per_constraint=probed.per_constraint,
+                                final_per_constraint=final.per_constraint,
+                                detection_floor=floor,
+                                probe_detections=verifier.detect(frame, spec, score_floor=floor),
+                                final_detections=final_detections,
+                                arm=arm,
+                                bucket=bucket,
+                            )
+                        )
+                except Exception as exc:
+                    (out / "errors.log").open("a", encoding="utf-8").write(
+                        f"=== {label} ===\n{''.join(traceback.format_exception(exc))}\n"
                     )
-            except Exception as exc:
-                (out / "errors.log").open("a", encoding="utf-8").write(
-                    f"=== {label} ===\n{''.join(traceback.format_exception(exc))}\n"
-                )
-                print(f"{label}: ERROR {exc}")
-                continue
-            with jsonl_path.open("a", encoding="utf-8") as handle:
-                for row in rows:
-                    handle.write(row.model_dump_json() + "\n")
-            all_rows.extend(rows)
-            if args.save_images:
-                save_probe_strip(out / "strips" / f"{spec_id}_seed{seed}.png", label, frames, image)
-            print(f"{label}: final accepted={final.accepted} gen_ms={gen_ms:.0f} probes={len(rows)}")
+                    print(f"{label}: ERROR {exc}")
+                    continue
+                with jsonl_path.open("a", encoding="utf-8") as handle:
+                    for row in rows:
+                        handle.write(row.model_dump_json() + "\n")
+                new_rows += len(rows)
+                if args.save_images:
+                    save_probe_strip(
+                        out / "strips" / f"{arm}_{spec_id}_seed{seed}.png", label, frames, image
+                    )
+                print(f"{label}: final accepted={final.accepted} gen_ms={gen_ms:.0f} probes={len(rows)}")
 
-    if all_rows:
-        write_summary(out, all_rows)
-        print(f"wrote {jsonl_path}, summary.json, summary.md")
-    else:
+    all_rows = read_rows(jsonl_path) if jsonl_path.exists() else []
+    if not all_rows:
         print("no rows written; see errors.log")
+        return 0
+    write_summary(out, [row for row in all_rows if row.arm == "z3_layout"] or all_rows)
+    for arm in sorted({row.arm for row in all_rows}):
+        write_summary(out, [row for row in all_rows if row.arm == arm], name=f"summary_{arm}")
+    print(f"wrote {new_rows} new rows to {jsonl_path} ({len(all_rows)} in all) and summaries")
     return 0
 
 
