@@ -1,0 +1,72 @@
+% Approach figure. Compile with: pdflatex framework.tex
+% standalone crops to the drawing. P(save) is the only accented box.
+\documentclass[tikz,border=8pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={
+    draw, line width=0.4pt, align=center, inner sep=5pt,
+    minimum height=1.22cm, minimum width=2.15cm, fill=white
+  },
+  accent/.style={box, line width=1.15pt},
+  mute/.style={box, fill=black!7, minimum width=2.35cm},
+  arr/.style={-{Stealth[length=1.8mm]}, line width=0.45pt},
+  tag/.style={font=\scriptsize, inner sep=1.5pt, fill=white}
+]
+
+\node[box] (spec) {%
+  \textbf{Typed spec}\\[-1pt]
+  {\scriptsize instances, counts,}\\[-2pt]
+  {\scriptsize six relations, size}};
+
+\node[box, right=0.42cm of spec] (z3) {%
+  \textbf{Z3 layout}\\[-1pt]
+  {\scriptsize hard QF\_LRA}\\[-2pt]
+  {\scriptsize soft priors place boxes}};
+
+\node[box, right=0.42cm of z3] (gligen) {%
+  \textbf{GLIGEN}\\[-1pt]
+  {\scriptsize frozen SD 1.4}\\[-2pt]
+  {\scriptsize boxes for first 35\%}};
+
+\node[box, right=0.42cm of gligen] (preview) {%
+  \textbf{Preview}\\[-1pt]
+  {\scriptsize decode $\hat{x}_0$}\\[-2pt]
+  {\scriptsize at a schedule fraction}};
+
+\node[accent, right=0.42cm of preview] (psave) {%
+  \textbf{$P(\mathrm{save})$}\\[-1pt]
+  {\scriptsize stop if $p < C/E$}\\[-2pt]
+  {\scriptsize else keep going}};
+
+\node[mute, below=0.72cm of z3] (core) {%
+  \textbf{Unsat core}\\[-1pt]
+  {\scriptsize no image, no GPU}};
+
+\node[box, below=0.72cm of preview] (image) {%
+  \textbf{Finished image}\\[-1pt]
+  {\scriptsize rest of the schedule}};
+
+\node[box, right=0.42cm of image] (verify) {%
+  \textbf{Detector}\\[-1pt]
+  {\scriptsize accept or reject}\\[-2pt]
+  {\scriptsize IoU logged beside}};
+
+\node[box, below=0.72cm of psave] (restart) {%
+  \textbf{Restart}\\[-1pt]
+  {\scriptsize fresh attempt}};
+
+\draw[arr] (spec) -- (z3);
+\draw[arr] (z3) -- (gligen);
+\draw[arr] (gligen) -- (preview);
+\draw[arr] (preview) -- (psave);
+\draw[arr] (z3) -- node[tag, left] {unsat} (core);
+\draw[arr] (psave) -- node[tag, right] {stop} (restart);
+\draw[arr] (psave.south) -- ++(0,-0.28) -| node[tag, near start, above] {continue} (image.north);
+\draw[arr] (image) -- (verify);
+
+\end{tikzpicture}
+\end{document}

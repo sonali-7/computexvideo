@@ -150,7 +150,7 @@ def write_checklist(path: Path, records: Sequence[dict[str, Any]]) -> None:
         for check in record["checks"]:
             verdict = "pass" if check["verifier"] else "fail"
             yours = {True: "yes", False: "no"}.get(check.get("human"), "")
-        lines.append(f"| `{check['key']}` | {verdict} | {yours} |")
+            lines.append(f"| `{check['key']}` | {verdict} | {yours} |")
         lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
 

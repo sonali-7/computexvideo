@@ -1,0 +1,74 @@
+% Comparison figure. Compile with: pdflatex comparisons.tex
+% Three experiments. Gray is only the band header.
+\documentclass[tikz,border=8pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\small,
+  head/.style={
+    draw, line width=0.4pt, fill=black!7, align=left,
+    inner sep=5pt, text width=15.6cm, minimum height=0.62cm
+  },
+  cell/.style={
+    draw, line width=0.4pt, align=center, inner sep=4pt,
+    minimum height=1.15cm, fill=white
+  },
+  accent/.style={cell, line width=1.15pt},
+  note/.style={font=\scriptsize, align=left, text width=15.6cm, inner sep=0pt}
+]
+
+\node[head] (ha) {\textbf{A. Does the solved layout matter?}
+  \hfill {\scriptsize same GLIGEN checkpoint, caption, and seed; one image}};
+
+\node[cell, minimum width=4.9cm, below left=0.28cm and -0.05cm of ha.south west, anchor=north west] (z3) {%
+  \textbf{Z3 boxes}\\[-1pt]
+  {\scriptsize solved layout}\\[-2pt]
+  {\scriptsize unsat specs skipped}};
+\node[cell, minimum width=4.9cm, right=0.28cm of z3] (rnd) {%
+  \textbf{Random boxes}\\[-1pt]
+  {\scriptsize ignore relations and sizes}\\[-2pt]
+  {\scriptsize any boxes, same grounding}};
+\node[cell, minimum width=4.9cm, right=0.28cm of rnd] (plain) {%
+  \textbf{No boxes}\\[-1pt]
+  {\scriptsize grounding off before step 1}\\[-2pt]
+  {\scriptsize frozen SD 1.4 in the checkpoint}};
+\node[note, below=0.18cm of rnd.south] (na) {%
+  Acceptance is the detector verdict. Layout IoU is overlap with the Z3 boxes, including arms that were not shown those boxes.};
+
+\node[head, below=0.55cm of na.south west, anchor=north west] (hb) {\textbf{B. When is a preview worth stopping on?}
+  \hfill {\scriptsize replayed probe rows; leave-one-spec-out}};
+
+\node[cell, minimum width=2.85cm, below left=0.28cm and -0.05cm of hb.south west, anchor=north west] (never) {%
+  \textbf{Never stop}\\[-1pt]
+  {\scriptsize finish every image}};
+\node[cell, minimum width=2.85cm, right=0.22cm of never] (pf) {%
+  \textbf{Pass / fail}\\[-1pt]
+  {\scriptsize stop if the preview fails}};
+\node[cell, minimum width=2.85cm, right=0.22cm of pf] (soft) {%
+  \textbf{Soft score}\\[-1pt]
+  {\scriptsize product, or spec probability}};
+\node[accent, minimum width=2.85cm, right=0.22cm of soft] (ps) {%
+  \textbf{$P(\mathrm{save})$}\\[-1pt]
+  {\scriptsize stop if $p < C/E$}};
+\node[note, below=0.18cm of pf.south east, anchor=north] (nb) {%
+  Metric: GPU time per accepted image, relative to never stopping. Scallop recomputes the spec probability and is a check that the two agree, not a separate policy. $P(\mathrm{save})$ has no tuned cutoff.};
+
+\node[head, below=0.55cm of nb.south west, anchor=north west] (hc) {\textbf{C. On hard specs, how early is a failure visible?}
+  \hfill {\scriptsize 20 hard specs; every image finished}};
+
+\node[cell, minimum width=7.5cm, below left=0.28cm and -0.05cm of hc.south west, anchor=north west] (hz) {%
+  \textbf{Z3 boxes vs random boxes}\\[-1pt]
+  {\scriptsize same GLIGEN call; the probe does not abort}};
+\node[cell, minimum width=7.5cm, right=0.28cm of hz] (look) {%
+  \textbf{Looks at 10\%, 20\%, 30\%}\\[-1pt]
+  {\scriptsize seconds already spent, and seconds a stop would save}};
+\node[note, below=0.18cm of hz.south east, anchor=north] (nc) {%
+  This band measures when a failure is already visible. It is not a deployed abort rule.};
+
+\node[note, below=0.42cm of nc.south west, anchor=north west] (foot) {%
+  Not shown: the verifier audit judges the detector against the image. The older prompt-only and best-of-$N$ arms use SD 1.5, a different checkpoint from the paired GLIGEN comparison.};
+
+\end{tikzpicture}
+\end{document}
